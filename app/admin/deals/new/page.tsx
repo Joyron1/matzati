@@ -15,7 +15,7 @@ export default async function NewDealPage() {
   return (
     <div className="mx-auto max-w-3xl space-y-6 px-4 pt-6 sm:px-6 sm:pt-10">
       <Link
-        href="/admin"
+        href="/admin/deals"
         className="inline-flex min-h-11 items-center gap-1 rounded-full pe-3 font-semibold text-muted hover:text-ink"
       >
         <ChevronRight aria-hidden className="size-5" />

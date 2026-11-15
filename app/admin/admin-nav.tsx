@@ -12,6 +12,7 @@ import {
   Clapperboard,
   ExternalLink,
   FileSearch,
+  LayoutDashboard,
   Mail,
   Menu,
   MoreHorizontal,
@@ -34,9 +35,13 @@ type NavLink = { href: string; label: string; icon: LucideIcon; section: readonl
 
 const GROUPS: { title: string; links: NavLink[] }[] = [
   {
+    title: "סקירה",
+    links: [{ href: "/admin", label: "לוח בקרה", icon: LayoutDashboard, section: ["/admin"] }],
+  },
+  {
     title: "תוכן באתר",
     links: [
-      { href: "/admin", label: "דילים", icon: Tag, section: ["/admin", "/admin/deals"] },
+      { href: "/admin/deals", label: "דילים", icon: Tag, section: ["/admin/deals"] },
       {
         href: "/admin/coupons",
         label: "קופונים",
@@ -73,7 +78,7 @@ const GROUPS: { title: string; links: NavLink[] }[] = [
 
 const ALL = GROUPS.flatMap((g) => g.links);
 /** The bottom bar's pages (the daily ones); everything is in the sheet behind "עוד". */
-const THUMB = ["/admin/agents", "/admin/meta", "/admin/revenue", "/admin"].map((href) =>
+const THUMB = ["/admin", "/admin/agents", "/admin/meta", "/admin/revenue"].map((href) =>
   ALL.find((l) => l.href === href)!,
 );
 

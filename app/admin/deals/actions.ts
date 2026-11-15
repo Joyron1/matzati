@@ -53,7 +53,7 @@ function revalidateDeals() {
   updateTag(DEALS_TAG);
   revalidatePath("/deals");
   revalidatePath("/sales");
-  revalidatePath("/admin");
+  revalidatePath("/admin/deals");
 }
 
 function productImportDeps(): ProductImportDeps {
@@ -123,7 +123,7 @@ export async function saveDealAction(
     return { values, errors: { form: SAVE_FAILED } };
   }
   revalidateDeals();
-  redirect(`/admin?status=${id === null ? "created" : "updated"}`);
+  redirect(`/admin/deals?status=${id === null ? "created" : "updated"}`);
 }
 
 export interface RowActionState {
@@ -159,5 +159,5 @@ export async function deleteDealAction(id: string): Promise<RowActionState> {
     return { error: "לא הצלחנו למחוק את הדיל. נסו שוב בעוד רגע." };
   }
   revalidateDeals();
-  redirect("/admin?status=deleted");
+  redirect("/admin/deals?status=deleted");
 }

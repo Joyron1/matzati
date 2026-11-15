@@ -398,7 +398,7 @@ export function DealForm({ dealId, initial }: { dealId: string | null; initial: 
         >
           {pending ? "שומרים…" : "שמירה"}
         </button>
-        <Link href="/admin" className={`${btnSecondary} ${btnLg}`}>
+        <Link href="/admin/deals" className={`${btnSecondary} ${btnLg}`}>
           ביטול
         </Link>
         <p aria-live="polite" className="sr-only">
