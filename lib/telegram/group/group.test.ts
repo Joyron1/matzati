@@ -3,7 +3,6 @@ import type { ResultProduct } from "@/lib/types";
 import { ruleVerdict } from "./filter";
 import { CAPTION_LIMIT, groupCaption, visibleLength } from "./format";
 import { handleUpdate, NOTE_MS, type GroupDeps, type TgUpdate } from "./handle";
-import { pollDue, pollOptions, POLL_OTHER, weeklySlot } from "./poll";
 
 const product = (o: Partial<ResultProduct> = {}): ResultProduct =>
   ({
@@ -72,24 +71,6 @@ describe("the caption", () => {
     expect(c).toContain("פחות מוכח");
     expect(c).not.toContain("<script>");
     expect(c).toContain("a&lt;b&gt;");
-  });
-});
-
-describe("the weekly poll", () => {
-  it("is due once Sunday 12:30 Israel time has passed, once a week", () => {
-    const sundayNoon = new Date("2026-10-25T10:30:00Z"); // 12:30 Israel (winter, UTC+2)
-    expect(weeklySlot(new Date("2026-10-26T08:00:00Z")).toISOString()).toBe(
-      sundayNoon.toISOString(),
-    );
-    expect(pollDue(new Date("2026-10-25T10:29:00Z"), new Date("2026-10-18T10:30:00Z"))).toBe(false);
-    expect(pollDue(new Date("2026-10-25T10:30:00Z"), new Date("2026-10-18T10:30:00Z"))).toBe(true);
-    expect(pollDue(new Date("2026-10-27T10:00:00Z"), sundayNoon)).toBe(false);
-    expect(pollDue(new Date("2026-10-27T10:00:00Z"), null)).toBe(true);
-  });
-  it("has at most 10 options, ending with 'other'", () => {
-    const o = pollOptions(new Date("2026-10-25T10:00:00Z"));
-    expect(o.length).toBeLessThanOrEqual(10);
-    expect(o.at(-1)).toBe(POLL_OTHER);
   });
 });
 

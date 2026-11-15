@@ -43,11 +43,16 @@ export const CATEGORY_RUN_PAGES = 6;
  * (hot lists come in Hebrew; English words are kept for titles that stay English).
  */
 const ACCESSORY =
-  /(כבל|כבלים|מטען|מטענים|מתאם|מפצל|כיסוי|כיסויים|נרתיק|מגן מסך|מגני מסך|זכוכית מגן|רצועה|רצועות|מחזיק|תושבת|מדבקה|מדבקות|חלק חילוף|חלקי חילוף|להחלפה|ראש החלפה|סוללה|סוללות|\bcable|\bcharger|\badapter|\bcase\b|\bcover\b|protector|tempered glass|\bstrap|\bholder|\bmount\b|sticker|replacement|spare part|\bbattery)/i;
+  /(כבל|כבלים|מטען|מטענים|מתאם|מפצל|כיסוי|כיסויים|נרתיק|מגן מסך|מגני מסך|זכוכית מגן|רצועה|רצועות|מחזיק|תושבת|מדבקה|מדבקות|חילוף|להחלפה|ראש החלפה|סוללה|סוללות|\bcable|\bcharger|\badapter|\bcase\b|\bcover\b|protector|tempered glass|\bstrap|\bholder|\bmount\b|sticker|replacement|spare part|\bbattery)/i;
+/**
+ * A title that opens with the model it fits ("עבור Mova P70...", "For iPad 10th Gen..."): a part
+ * or an add-on for something the buyer already owns (owner's rejections of 2026-11-09).
+ */
+const FITS_MODEL = /^\s*(עבור|for)\s/i;
 
 /** True when the title names an accessory or a part (never recommended). */
 export function isAccessory(title: string): boolean {
-  return ACCESSORY.test(title);
+  return ACCESSORY.test(title) || FITS_MODEL.test(title);
 }
 
 export interface ScanTarget {
@@ -71,6 +76,49 @@ export function categoryTargets(key: string, catalog = CATALOG, wholeList = fals
   if (!c) return [];
   const categoryId = c.slice?.directFetch ? c.slice.subcategoryId : c.firstLevelId;
   return Array.from({ length: CATEGORY_RUN_PAGES }, (_, i) => ({ categoryId, pageNo: i + 1 }));
+}
+
+/**
+ * What the owner decided in one second-level category (owner request 2026-11-09: "search on the
+ * basis of the products already recommended and published"): how many of its products were
+ * approved and how many rejected.
+ */
+export interface SeedCategory {
+  categoryId: string;
+  approved: number;
+  rejected: number;
+}
+
+/** An approval counts this many rejections (many rejections were bulk, of whole runs). */
+export const APPROVAL_WEIGHT = 4;
+/** Fewer liked categories than this, and the run walks the catalog as before. */
+export const MIN_SEEDS = 3;
+/** Pages of each liked category's hot list the rotation covers. */
+export const SEED_PAGES = 3;
+
+/** A category's weight: approvals count APPROVAL_WEIGHT times a rejection. */
+export function seedScore(s: SeedCategory): number {
+  return APPROVAL_WEIGHT * s.approved - s.rejected;
+}
+
+/**
+ * The lists of the categories the owner likes: each second-level category with an approval and
+ * more approvals than rejections by weight, the best liked first, page 1 of all of them, then page
+ * 2 and so on. Empty below MIN_SEEDS such categories.
+ */
+export function seedTargets(seeds: readonly SeedCategory[], pages = SEED_PAGES): ScanTarget[] {
+  const liked = seeds
+    .filter((s) => s.categoryId && s.approved > 0 && seedScore(s) > 0)
+    .sort(
+      (a, b) =>
+        seedScore(b) - seedScore(a) ||
+        b.approved - a.approved ||
+        a.categoryId.localeCompare(b.categoryId),
+    );
+  if (liked.length < MIN_SEEDS) return [];
+  return Array.from({ length: pages }, (_, i) => i + 1).flatMap((pageNo) =>
+    liked.map((s) => ({ categoryId: s.categoryId, pageNo })),
+  );
 }
 
 /** Every list the finder scans: each catalog category's own list, pages 1 to SCAN_PAGES. */

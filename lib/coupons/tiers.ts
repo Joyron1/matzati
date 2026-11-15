@@ -17,6 +17,20 @@ export function usdTier(title: string): { offUsd: number; minUsd: number } | nul
   return offUsd > 0 && minUsd > offUsd ? { offUsd, minUsd } : null;
 }
 
+/**
+ * The dollar tier with the lowest minimum: named on a post whose price meets no tier (owner request
+ * 2026-11-04: a coupon on every post), with its minimum as written and no final price, since it
+ * takes more items in the order.
+ */
+export function smallestUsdTier(coupons: readonly Coupon[]): Coupon | null {
+  let best: { coupon: Coupon; minUsd: number } | null = null;
+  for (const c of coupons) {
+    const tier = c.scope === "sitewide" ? usdTier(c.title) : null;
+    if (tier && (!best || tier.minUsd < best.minUsd)) best = { coupon: c, minUsd: tier.minUsd };
+  }
+  return best?.coupon ?? null;
+}
+
 export interface SitewidePick {
   coupon: Coupon;
   /** Shekels off: the dollar amount at the day's rate (approx), or the owner's shekel amount. */
@@ -50,7 +64,11 @@ export function bestSitewideCoupon(
     } else {
       const { off_ils, off_pct } = shekelAmount(c.title);
       const off = off_ils ?? (off_pct !== null ? (priceIls * off_pct) / 100 : null);
-      if (off !== null && off < priceIls && (c.min_spend_ils === null || priceIls >= c.min_spend_ils))
+      if (
+        off !== null &&
+        off < priceIls &&
+        (c.min_spend_ils === null || priceIls >= c.min_spend_ils)
+      )
         pick = { coupon: c, offIls: round2(off), approx: false };
     }
     if (pick && (!best || pick.offIls > best.offIls)) best = pick;

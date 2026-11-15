@@ -81,7 +81,7 @@ export function RunFinder({ categories = [] }: { categories?: { key: string; nam
   }
 
   return (
-    <div className="w-full space-y-2 sm:w-auto sm:min-w-64">
+    <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end">
       {categories.length > 0 && (
         <label className="block space-y-1">
           <span className="text-xs font-semibold text-muted">מאיזו קטגוריה</span>
@@ -91,7 +91,7 @@ export function RunFinder({ categories = [] }: { categories?: { key: string; nam
             disabled={running}
             className="block min-h-11 w-full rounded-[10px] border border-line bg-surface px-3 text-sm text-ink"
           >
-            <option value="">מגוון: כל הקטגוריות לפי הסבב</option>
+            <option value="">לפי המוצרים שאישרתם ופרסמתם (מומלץ)</option>
             {categories.map((c) => (
               <option key={c.key} value={c.key}>
                 {c.name}
@@ -122,7 +122,7 @@ export function RunFinder({ categories = [] }: { categories?: { key: string; nam
         {running ? "רץ…" : "הרצה עכשיו"}
       </button>
       {(running || state.progress === 100) && (
-        <div className="max-w-xl space-y-1.5">
+        <div className="max-w-xl space-y-1.5 sm:col-span-3">
           <div
             role="progressbar"
             aria-label="התקדמות הריצה"
@@ -143,12 +143,15 @@ export function RunFinder({ categories = [] }: { categories?: { key: string; nam
         </div>
       )}
       {message && (
-        <p role="status" className="text-sm font-semibold text-ink">
+        <p role="status" className="text-sm font-semibold text-ink sm:col-span-3">
           {message}
         </p>
       )}
       {!running && !message && (
-        <p className="text-xs text-muted">8 רשימות, בערך דקה, בערך סנט אחד.</p>
+        <p className="text-xs text-muted sm:col-span-3">
+          בלי קטגוריה: 8 רשימות מהקטגוריות של המוצרים שאישרתם (קטגוריה שנדחתה הרבה יורדת), בערך דקה,
+          וכתיבת הפוסטים עולה בערך 15 עד 20 סנט.
+        </p>
       )}
     </div>
   );

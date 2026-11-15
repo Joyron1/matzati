@@ -19,8 +19,10 @@ import {
   categoryTargets,
   MAX_CANDIDATES_PER_RUN,
   scanTargets,
+  seedTargets,
   selectCandidates,
   targetsForRun,
+  type SeedCategory,
 } from "./select";
 import { WRITE_BATCH, WRITE_TOKENS, writePosts, type CouponInfo } from "./write";
 
@@ -46,6 +48,11 @@ export interface FinderStore {
   spentTodayUsd(now: Date): Promise<number>;
   /** The ids among `ids` already proposed, whatever became of them. */
   knownProductIds(ids: string[]): Promise<Set<string>>;
+  /**
+   * The owner's approvals and rejections by second-level category (the lists a run walks first,
+   * owner request 2026-11-09). Absent, the run walks the catalog.
+   */
+  seedCategories?(): Promise<SeedCategory[]>;
   startRun(trigger: "cron" | "admin"): Promise<string>;
   /** How far the run is (0-100) and what it is doing, for the admin's progress bar. */
   progress(id: string, percent: number, stage: string): Promise<void>;
@@ -148,12 +155,18 @@ export async function runFinder(
     const oneCategory = Boolean(opts.categoryKey || guided);
     const minPrice = Math.max(settings.minPriceIls ?? 0, guided?.minPriceIls ?? 0);
     const maxPrice = guided?.maxPriceIls;
+    // A run with no category or guidance walks the categories of the products the owner approved
+    // (owner request 2026-11-09: the catalog's rotation had reached pages of dental drills and
+    // spare parts, and every run of the week was rejected); too few of them, the catalog.
+    const seeds = oneCategory
+      ? []
+      : seedTargets(await (store.seedCategories?.() ?? Promise.resolve([])).catch(() => []));
     const targets = opts.categoryKey
       ? categoryTargets(opts.categoryKey)
       : guided
         ? // The whole hot list narrowed to the keywords, pages 1-6.
           categoryTargets("", undefined, true)
-        : targetsForRun(scanTargets(), runIndex);
+        : targetsForRun(seeds.length ? seeds : scanTargets(), runIndex);
     if (!targets.length) {
       result.status = "failed";
       result.note = "unknown category";

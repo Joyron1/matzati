@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ownerCouponAmount } from "@/lib/agents/finder/write";
-import { bestSitewideCoupon, usdTier } from "./tiers";
+import { bestSitewideCoupon, usdTier, smallestUsdTier } from "./tiers";
 import type { Coupon } from "./types";
 
 function coupon(code: string, title: string, extra: Partial<Coupon> = {}): Coupon {
@@ -62,5 +62,21 @@ describe("bestSitewideCoupon", () => {
       approx: false,
     });
     expect(bestSitewideCoupon(own, 30, 3.2, ownerCouponAmount)).toBeNull();
+  });
+});
+
+describe("smallestUsdTier", () => {
+  it("takes the sitewide dollar tier with the lowest minimum", () => {
+    const tier = (code: string, title: string, scope = "sitewide") =>
+      ({ code, title, scope }) as Parameters<typeof smallestUsdTier>[0][number];
+    expect(
+      smallestUsdTier([
+        tier("B", "US$5 הנחה בהזמנה מעל US$29"),
+        tier("A", "US$2 הנחה בהזמנה מעל US$15"),
+        tier("P", "US$1 הנחה בהזמנה מעל US$3", "product"),
+        tier("S", "₪5 הנחה"),
+      ])?.code,
+    ).toBe("A");
+    expect(smallestUsdTier([tier("S", "₪5 הנחה")])).toBeNull();
   });
 });

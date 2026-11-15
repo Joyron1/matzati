@@ -14,7 +14,9 @@ import {
   rejectCandidate,
   removeVideo,
   rewriteCandidate,
+  scheduleAgain,
   signedVideoUpload,
+  unschedule,
 } from "@/lib/agents/server";
 import { AGENT_MODELS, AGENTS_KEY, agentSettingsSchema } from "@/lib/agents/settings";
 import { slotLabel } from "@/lib/agents/schedule";
@@ -93,14 +95,17 @@ export async function publishNowAction(formData: FormData): Promise<void> {
   const id = z.string().uuid().safeParse(formData.get("id"));
   if (!id.success) back("invalid");
   const post = z.string().trim().min(1).max(1000).safeParse(formData.get("post"));
+  const again = formData.get("again") === "1";
+  // Back to the tab the button was on.
+  const tab = z.enum(["schedule", "published"]).safeParse(formData.get("tab"));
   let status = "publish-failed";
-  let extra = "";
+  let extra = tab.success ? `&tab=${tab.data}` : "";
   try {
-    const r = await publishNow(id.data, post.success ? post.data : undefined);
-    if (r.ok) status = "published-now";
+    const r = await publishNow(id.data, post.success ? post.data : undefined, again);
+    if (r.ok) status = again ? "published-again" : "published-now";
     else if (r.reason === "not-connected") status = "publish-not-connected";
     else if (r.reason === "already") status = "publish-already";
-    else if (r.error) extra = `&err=${encodeURIComponent(r.error.slice(0, 200))}`;
+    else if (r.error) extra += `&err=${encodeURIComponent(r.error.slice(0, 200))}`;
   } catch (err) {
     unstable_rethrow(err);
     logError("publish now", err);
@@ -109,19 +114,52 @@ export async function publishNowAction(formData: FormData): Promise<void> {
   back(status, extra);
 }
 
+/** "תזמון שוב" / "תזמון": the slot after every queued post, for a sent or unscheduled product. */
+export async function scheduleAgainAction(formData: FormData): Promise<void> {
+  await requireAdmin();
+  const id = z.string().uuid().safeParse(formData.get("id"));
+  if (!id.success) back("invalid");
+  let at: Date | null = null;
+  try {
+    at = await scheduleAgain(id.data);
+  } catch (err) {
+    unstable_rethrow(err);
+    logError("schedule again", err);
+  }
+  if (!at) back("schedule-failed", "&tab=schedule");
+  back("scheduled-again", `&tab=schedule&at=${encodeURIComponent(slotLabel(at))}`);
+}
+
+/** "הוצאה מהלוח": off the Telegram plan, still recommended on the site. */
+export async function unscheduleAction(formData: FormData): Promise<void> {
+  await requireAdmin();
+  const id = z.string().uuid().safeParse(formData.get("id"));
+  if (!id.success) back("invalid");
+  try {
+    await unschedule(id.data);
+  } catch (err) {
+    unstable_rethrow(err);
+    logError("unschedule", err);
+    back("unschedule-failed", "&tab=schedule");
+  }
+  back("unscheduled", "&tab=schedule");
+}
+
 export async function rejectAction(formData: FormData): Promise<void> {
   await requireAdmin();
   const id = z.string().uuid().safeParse(formData.get("id"));
   if (!id.success) back("invalid");
+  const tab = z.enum(["schedule", "published"]).safeParse(formData.get("tab"));
+  const extra = tab.success ? `&tab=${tab.data}` : "";
   try {
     await rejectCandidate(id.data);
   } catch (err) {
     unstable_rethrow(err);
     logError("reject", err);
-    back("reject-failed");
+    back("reject-failed", extra);
   }
   revalidatePath("/recommended");
-  back("rejected");
+  back("rejected", extra);
 }
 
 export async function rewriteAction(formData: FormData): Promise<void> {
@@ -223,7 +261,8 @@ export async function saveGroupSettingsAction(formData: FormData): Promise<void>
     .object({ dailyLimit: z.number().int().min(1).max(100), pollEnabled: z.boolean() })
     .safeParse({
       dailyLimit: Number(formData.get("dailyLimit")),
-      pollEnabled: formData.get("pollEnabled") === "on",
+      // The weekly poll was cancelled (owner request 2026-11-09): always off.
+      pollEnabled: false,
     });
   if (!parsed.success) back("invalid", GROUP);
   try {
@@ -235,17 +274,6 @@ export async function saveGroupSettingsAction(formData: FormData): Promise<void>
     back("save-failed", GROUP);
   }
   back("saved", GROUP);
-}
-
-export async function sendPollNowAction(): Promise<void> {
-  await requireAdmin();
-  const { sendPoll } = await import("@/lib/telegram/group/server");
-  const r = await sendPoll();
-  if (!r.ok) {
-    logError("poll", r.error);
-    back("poll-failed", `${GROUP}&err=${encodeURIComponent((r.error ?? "").slice(0, 120))}`);
-  }
-  back("poll-sent", GROUP);
 }
 
 // --- Many at once (owner request 2026-10-27) -------------------------------------------------------

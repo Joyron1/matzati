@@ -24,10 +24,11 @@ import {
   MAX_CANDIDATES_PER_RUN,
   SCAN_CALLS_PER_RUN,
   scanTargets,
+  seedTargets,
   selectCandidates,
   targetsForRun,
 } from "./select";
-import { postFromData, textHolds, writePosts, writerInput } from "./write";
+import { BUY_LINK_LINE, postFromData, textHolds, writePosts, writerInput } from "./write";
 
 const product = (id: string, over: Partial<AliProduct> = {}): AliProduct =>
   ({
@@ -109,6 +110,36 @@ describe("finder selection", () => {
       expect(isCandidate(product("1", { title })), title).toBe(false);
     }
     expect(isAccessory("מכונית שלט רחוק 1:24 לילדים")).toBe(false);
+    // The owner's rejections of 2026-11-09: parts and add-ons for a model the buyer owns.
+    for (const title of [
+      "עבור Mova P70 Pro Ultra אביזרי החלפת שואב אבק מברשת צד",
+      "For iPad 10th Gen Case with Pen Holder",
+      "סט מברשות חילוף לשואב רובוטי",
+    ]) {
+      expect(isAccessory(title), title).toBe(true);
+    }
+    expect(isAccessory("שואב אבק רובוטי ABIR K30, תחנת ריקון אוטומטית")).toBe(false);
+  });
+
+  it("walks the categories the owner approved, the best liked first", () => {
+    const seeds = [
+      { categoryId: "kitchen", approved: 7, rejected: 3 },
+      { categoryId: "watch-parts", approved: 1, rejected: 18 },
+      { categoryId: "cleaning", approved: 5, rejected: 1 },
+      { categoryId: "kids", approved: 11, rejected: 14 },
+      { categoryId: "never", approved: 0, rejected: 0 },
+    ];
+    const targets = seedTargets(seeds, 2);
+    expect(targets.map((t) => `${t.categoryId}:${t.pageNo}`)).toEqual([
+      "kids:1",
+      "kitchen:1",
+      "cleaning:1",
+      "kids:2",
+      "kitchen:2",
+      "cleaning:2",
+    ]);
+    // Too few liked categories: the catalog's rotation instead.
+    expect(seedTargets(seeds.slice(0, 3))).toEqual([]);
   });
 
   it("never proposes a product twice; the best-selling first; one per shop; varied categories", () => {
@@ -192,7 +223,8 @@ describe("finder writer", () => {
 
   it("builds a post from the data alone, every number grounded", () => {
     const post = postFromData(input);
-    expect(post).toContain("₪81.39 במקום ₪166.10".replace("166.10", "166.10"));
+    expect(post).toContain("🏷️ לפני הנחה: ₪166.10");
+    expect(post).toContain("💰 אחרי הנחה: ₪81.39");
     expect(textHolds(post, input, 10, 600)).toBe(true);
   });
 
@@ -225,17 +257,31 @@ describe("finder writer", () => {
       "🔥 מכונית שלט רחוק קטנה שהילדים לא יעזבו",
       "✅ קנה מידה 1:24: קטנה, קלה ונוחה לנסיעה בבית",
       "✅ שלט רחוק: הילדים שולטים במכונית מכל פינה בחדר",
+      "✅ גודל קטן: נכנסת לתיק ויוצאת איתכם לכל מקום",
       "💰 ₪81.39 במקום ₪166.1 (51% הנחה)",
-      "⭐ 96.5% משוב חיובי · 993 נמכרו ב־30 הימים האחרונים",
-      "👇 לחצו על ״לקנייה באלי אקספרס״ כאן למטה ובדקו את המחיר עכשיו",
+      "הילדים יתלהבו מהרגע הראשון, כדאי לבדוק את המחיר 👇",
     ].join("\n");
     const llm = new Llm([
       { id: "1", post_he: good, why_he: "993 מכירות בחודש ו־96.5% משוב." },
       { id: "2", post_he: "מכונית ב־₪10 בלבד! הכי זולה שיש", why_he: "זולה" },
+      // Long enough and grounded, but with no benefits.
+      {
+        id: "3",
+        post_he:
+          "מכונית שלט רחוק קטנה וחמודה שהילדים פשוט לא יעזבו, מתאימה לבית ולחצר ולכל מי שאוהב משחקים, ונוחה מאוד לנשיאה ברחבי הבית ובחוץ",
+        why_he: "טוב",
+      },
     ]);
-    const out = await writePosts(llm, [product("1"), product("2")]);
-    expect(out.posts.get("1")).toMatchObject({ post_he: good, fallback: false });
+    const out = await writePosts(llm, [product("1"), product("2"), product("3")]);
+    const post = out.posts.get("1");
+    expect(post?.fallback).toBe(false);
+    expect(post?.post_he).toContain("✅ שלט רחוק");
+    expect(post?.post_he).toContain("🏷️ לפני הנחה: ₪166.10");
+    expect(post?.post_he).toContain("כדאי לבדוק את המחיר 👇\n🏷️");
+    expect(post?.post_he.endsWith(BUY_LINK_LINE)).toBe(true);
+    expect(post?.post_he).not.toContain("₪166.1 (51%");
     expect(out.posts.get("2")?.fallback).toBe(true);
+    expect(out.posts.get("3")?.fallback).toBe(true);
     expect(out.usage?.outputTokens).toBe(500);
   });
 
@@ -425,6 +471,23 @@ describe("runFinder", () => {
     expect(store.usage).toEqual(["claude-haiku-5-5"]);
     expect(r.costUsd).toBeGreaterThan(0);
     expect(store.finished).toHaveLength(1);
+  });
+
+  it("scans the lists of the categories the owner approved when there are enough", async () => {
+    const { deps, store, fetchMock } = setup();
+    Object.assign(store, {
+      seedCategories: async () => [
+        { categoryId: "111", approved: 3, rejected: 0 },
+        { categoryId: "222", approved: 2, rejected: 0 },
+        { categoryId: "333", approved: 1, rejected: 0 },
+      ],
+    });
+    await runFinder("admin", ANY_SHIPPING, deps);
+    const lists = fetchMock.mock.calls
+      .map(([, init]) => new URLSearchParams(String(init?.body)))
+      .filter((p) => p.get("method") === "aliexpress.affiliate.hotproduct.query")
+      .map((p) => `${p.get("category_ids")}:${p.get("page_no")}`);
+    expect(lists.slice(0, 4)).toEqual(["111:1", "222:1", "333:1", "111:2"]);
   });
 
   it("writes posts from the data once the day's budget is spent", async () => {

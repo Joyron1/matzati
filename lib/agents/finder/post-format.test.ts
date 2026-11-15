@@ -4,6 +4,7 @@ import {
   BUY_LINK_LINE,
   dealLines,
   finalPrice,
+  hasBenefits,
   ownerCouponAmount,
   postFromData,
   withBuyLink,
@@ -55,7 +56,8 @@ describe("the post's format (owner's requests, 2026-10-24 and 11-02)", () => {
     expect(blocks).toHaveLength(2);
     expect(blocks[0]).toMatch(/^🔥 /);
     expect(blocks[1].split("\n")).toEqual([
-      "💰 מחיר: ₪52.40 במקום ₪104.80 (50% הנחה)",
+      "🏷️ לפני הנחה: ₪104.80",
+      "💰 אחרי הנחה: ₪52.40 (50% הנחה)",
       "🎟️ קוד קופון: ILAFFC2 · ₪10 הנחה (בהזמנה מעל ₪40, עד 31.10)",
       "💰 מחיר סופי עם הקופון: ₪42.40",
       "🚚 משלוח חינם לישראל · 7-12 ימי משלוח לפי אלי אקספרס",
@@ -102,9 +104,38 @@ describe("atPostingTime (the deal checked again and placed last, 2026-11-02)", (
   });
 
   it("builds the deal from the data", () => {
-    expect(dealLines({ ...INPUT, coupons: [], final_price_ils: null })[0]).toBe(
-      "💰 מחיר: ₪52.40 במקום ₪104.80 (50% הנחה)",
+    expect(dealLines({ ...INPUT, coupons: [], final_price_ils: null }).slice(0, 2)).toEqual([
+      "🏷️ לפני הנחה: ₪104.80",
+      "💰 אחרי הנחה: ₪52.40 (50% הנחה)",
+    ]);
+    expect(dealLines({ ...INPUT, original_price_ils: null, discount_pct: null })[0]).toBe(
+      "💰 מחיר: ₪52.40",
     );
+  });
+
+  it("drops a stale number from the description, and leads the deal with the call to action", () => {
+    const old =
+      "אוברול ג׳ינס לילדים 👶\nאוברול קז׳ואל לגילאי 1-7.\n90.9% משוב חיובי, ו־404 נמכרו ב־30 הימים האחרונים.\nלפרטים ולקנייה בכפתור למטה 👇\n\n✅ נוח";
+    expect(atPostingTime(old, DEAL).split("\n")).toEqual([
+      "אוברול ג׳ינס לילדים 👶",
+      "אוברול קז׳ואל לגילאי 1-7.",
+      "",
+      "✅ נוח",
+      "",
+      "לפרטים ולקנייה בכפתור למטה 👇",
+      ...DEAL,
+    ]);
+  });
+
+  it("drops a deal block of the new format when a post is rebuilt", () => {
+    const stored = atPostingTime("מוצר\n\n✅ טוב", ["🏷️ לפני הנחה: ₪9", "💰 אחרי הנחה: ₪5"]);
+    expect(atPostingTime(stored, DEAL)).toBe(`מוצר\n\n✅ טוב\n\n${DEAL.join("\n")}`);
+  });
+
+  it("knows a post without three benefits", () => {
+    expect(hasBenefits(postFromData(INPUT))).toBe(false);
+    expect(hasBenefits("מוצר\n✅ א\n✅ ב")).toBe(false);
+    expect(hasBenefits("מוצר\n✅ א\n✅ ב\n✅ ג")).toBe(true);
   });
 });
 

@@ -3,11 +3,10 @@
 // {"agent":"finder"} twice a day (the product finder, when the admin switched it on) and
 // {"agent":"publish"} every 15 minutes (approved posts whose Telegram slot has come). Production
 // only, since dev and preview share the database.
-import { publishDue, runFinderFor } from "@/lib/agents/server";
+import { publishDue, repairQueuedPosts, runFinderFor } from "@/lib/agents/server";
 import { deployEnv } from "@/lib/env";
 import { publishDueReels } from "@/lib/meta/reels-server";
 import { isCronAuthorized } from "@/lib/seo/cron-auth";
-import { sendWeeklyPollIfDue } from "@/lib/telegram/group/server";
 
 // Eight hot lists 1.1 s apart, two AliExpress calls and one writer call (up to 45 s).
 export const maxDuration = 60;
@@ -37,13 +36,14 @@ async function handle(request: Request): Promise<Response> {
         `[agents-cron] reels prepared=${reels.prepared} published=${reels.published} failed=${reels.failed}`,
       );
     }
-    // The weekly category poll in the channel (owner request 2026-10-25): Sunday 12:00, when on.
-    const poll = await sendWeeklyPollIfDue().catch((err: unknown) => {
-      console.error(`[agents-cron] poll: ${String(err).slice(0, 200)}`);
-      return false;
+    // (The weekly category poll was cancelled by the owner on 2026-11-09.)
+    // Last: a writer call takes the longest. Queued posts without their benefits, a few a run.
+    const repaired = await repairQueuedPosts().catch((err: unknown) => {
+      console.error(`[agents-cron] repair: ${String(err).slice(0, 200)}`);
+      return 0;
     });
-    if (poll) console.log("[agents-cron] weekly poll sent");
-    return Response.json({ ok: true, publish: summary, reels, poll });
+    if (repaired) console.log(`[agents-cron] repaired=${repaired}`);
+    return Response.json({ ok: true, publish: summary, reels, repaired });
   }
   const result = await runFinderFor("cron");
   console.log(

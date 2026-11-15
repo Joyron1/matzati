@@ -120,6 +120,91 @@ export function queueEndSlot(
   return nextSlot(last > now.getTime() ? new Date(last) : now, taken, slots);
 }
 
+/** The Israel calendar date of `date`, "2026-11-09". */
+export function israelDayKey(date: Date): string {
+  const p = israelParts(date);
+  return `${p.year}-${String(p.month).padStart(2, "0")}-${String(p.day).padStart(2, "0")}`;
+}
+
+/** One time of a day of the plan: a post, or a free slot (`item` null). */
+export interface PlanRow<T> {
+  at: Date;
+  /** "20:00", Israel time. */
+  time: string;
+  item: T | null;
+}
+
+export interface DayPlan<T> {
+  key: string;
+  /** "היום", "מחר", or "יום ד׳". */
+  label: string;
+  /** "11.11". */
+  date: string;
+  /** No post goes out this day after Friday 17:00 or before Saturday 19:30. */
+  quiet: boolean;
+  rows: PlanRow<T>[];
+}
+
+const DAY_NAMES = ["א׳", "ב׳", "ג׳", "ד׳", "ה׳", "ו׳", "ש׳"];
+
+/**
+ * The Telegram plan day by day (owner request 2026-11-09: "what is to be published and when"):
+ * from today to the day of the last queued post (at least `minDays` days), each day's slots still
+ * to come with the post given to it, or free; a post whose time is no slot gets its own row, and a
+ * post whose time has passed (it waits for the next cron, or was held back) stands in today.
+ */
+export function planDays<T extends { due: Date }>(
+  now: Date,
+  items: readonly T[],
+  { slots = TELEGRAM_SLOTS, minDays = 3 }: { slots?: readonly string[]; minDays?: number } = {},
+): DayPlan<T>[] {
+  const todayKey = israelDayKey(now);
+  const byDay = new Map<string, T[]>();
+  for (const item of items) {
+    const key = item.due.getTime() < now.getTime() ? todayKey : israelDayKey(item.due);
+    byDay.set(key, [...(byDay.get(key) ?? []), item]);
+  }
+  const lastKey = [...byDay.keys()].sort().at(-1) ?? todayKey;
+  const today = israelParts(now);
+  const noon = israelTime(today.year, today.month, today.day, 12, 0);
+  const out: DayPlan<T>[] = [];
+  for (let d = 0; d <= MAX_DAYS_AHEAD; d++) {
+    const at = new Date(noon.getTime() + d * 86_400_000);
+    const p = israelParts(at);
+    const key = israelDayKey(at);
+    if (key > lastKey && d >= minDays) break;
+    const posts = [...(byDay.get(key) ?? [])].sort((a, b) => a.due.getTime() - b.due.getTime());
+    const rows: PlanRow<T>[] = [];
+    const used = new Set<T>();
+    for (const slot of slots) {
+      const [h, m] = slot.split(":").map(Number);
+      const slotAt = israelTime(p.year, p.month, p.day, h, m);
+      const item = posts.find((x) => !used.has(x) && x.due.getTime() === slotAt.getTime()) ?? null;
+      if (item) {
+        used.add(item);
+        rows.push({ at: slotAt, time: slot, item });
+      } else if (slotAt.getTime() > now.getTime() && !isQuietTime(slotAt)) {
+        rows.push({ at: slotAt, time: slot, item: null });
+      }
+    }
+    for (const item of posts) {
+      if (used.has(item)) continue;
+      const q = israelParts(item.due);
+      const time = `${String(q.hour).padStart(2, "0")}:${String(q.minute).padStart(2, "0")}`;
+      rows.push({ at: item.due, time, item });
+    }
+    rows.sort((a, b) => a.at.getTime() - b.at.getTime());
+    out.push({
+      key,
+      label: d === 0 ? "היום" : d === 1 ? "מחר" : `יום ${DAY_NAMES[p.weekday]}`,
+      date: `${p.day}.${p.month}`,
+      quiet: p.weekday === 5 || p.weekday === 6,
+      rows,
+    });
+  }
+  return out;
+}
+
 /** "יום ג׳ 20:00, 27.10" for the admin. */
 export function slotLabel(date: Date): string {
   const p = israelParts(date);

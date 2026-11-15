@@ -12,32 +12,31 @@ import type { LlmProvider, LlmUsage } from "@/lib/llm/provider";
 import { hotTitle } from "@/lib/product-title";
 
 export const POST_MIN = 120;
+/** A post goes out with at least this many "✅" lines (owner request 2026-11-04). */
+export const MIN_BENEFITS = 3;
 /** Telegram's caption limit is 1,024 with the disclosure the client adds (lib/telegram/client.ts). */
 export const POST_MAX = 900;
+/** agent_candidates keeps post_he up to this long (lib/agents/store.ts). */
+const STORED_MAX = 1000;
 export const WHY_MAX = 200;
 /** Products per writer call; the calls of a run go in parallel, so a run stays within 60 s. */
 export const WRITE_BATCH = 3;
 /** Output cap of one call: room for adaptive thinking on the larger models and 3 posts. */
 export const WRITE_TOKENS = 5_000;
 
-export const FINDER_SYSTEM = `You are the copywriter of an Israeli Telegram channel of AliExpress deals. For each product you get its machine-translated Hebrew title (it lists the product's features), its numbers and the coupons valid for it. Write a post that makes people want to buy it now, in natural, lively, fluent Hebrew (fix the machine translation's wording), plural and gender-neutral (never singular address).
+export const FINDER_SYSTEM = `You are the copywriter of an Israeli Telegram channel of AliExpress deals. For each product you get its title (Hebrew machine translation or English; it lists the product's features), its category and a few numbers. Write the part of the post that makes people want to buy: natural, lively, fluent Hebrew, plural and gender-neutral (never singular address). Translate an English title and fix a machine translation's wording: the post never repeats the title as it is. Latin letters only for a brand, a model or a unit.
 
-post_he has three blocks, in this order, separated by an empty line (owner's format, 2026-11-02):
-1. The product: a short excited hook line ending with "!!!" or an emoji (e.g. "מחיר מטורף!!!", "מציאה לבית 🏠"), then 2-3 lines saying what the product is, what it does for the buyer and who it is for, with its brand and main specs as the title names them, and a short call to action (e.g. "שווה לבדוק עכשיו 👇"). No price, coupon or sales number in this block. You may say prices on AliExpress change often; never invent scarcity or a deadline ("רק היום", "נשארו מעט") other than a coupon's end date as given.
-2. Why it is worth it: 3 to 5 lines, each starting with "✅": a feature the title names, said as what it gives the buyer (a fleece lining keeps warm, a loop strap adjusts without holes). Use only features the title names; never invent a material, size, spec, use or result the title does not state. No feedback or sales numbers here.
-3. The deal, each on its own line:
-   - "💰 מחיר: ₪price_ils" with "במקום ₪original_price_ils" and the discount % when given;
-   - for each coupon given: "🎟️ קוד קופון: CODE" and what it gives as written, with its minimum order and end date when given (no coupon line when none is given);
-   - when final_price_ils is given: "💰 מחיר סופי עם הקופון: ₪final_price_ils" ("כ־₪final_price_ils" when final_price_approx is true: a dollar coupon at the day's rate);
-   - when free_shipping_il is true: "🚚 משלוח חינם לישראל", plus the delivery days as given ("7-12 ימי משלוח לפי אלי אקספרס") when both are given;
-   - when given: "🛒 units_sold_30d נמכרו ב־30 הימים האחרונים" and "⭐ positive_feedback_pct% משוב חיובי";
-   - then exactly the line "🔗 קישור לקנייה" (the link is added there automatically; never write a link).
-   The deal block is rebuilt from AliExpress's current data when the post goes out.
-Between 350 and 850 characters. No hashtags, no links, no "הכי זול"/"הכי טוב"/"מומלץ ביותר" or any superlative, no promise of quality; shipping and delivery only as block 2 states them.
+post_he has exactly two blocks, in this order, separated by an empty line (owner's format, 2026-11-04):
+1. The product: a short excited hook line ending with "!!!" or an emoji, naming the product in Hebrew (e.g. "הרמקול שעושה מסיבה בכל מקום 🔊"), then 2-3 lines saying what the product is, what it does for the buyer and who it is for, with its brand and main specs as the title names them.
+2. Why it is worth it: 3 to 5 lines, each starting with "✅": a feature the title names, said as what it gives the buyer (a fleece lining keeps warm, a loop strap adjusts without holes). Use only features the title names; never invent a material, size, spec, use or result the title does not state. When the title names few features, say the same feature's other gains (who it suits, when it is used), never a new fact.
+Then one last line ending with "👇": a short call to action that sends people to the deal below it. Prices on AliExpress changing often is true and allowed; any invented scarcity or deadline ("רק היום", "נשארו מעט") is forbidden.
+
+Code adds the deal under your text from AliExpress's current data: price before and after the discount, coupon, final price, shipping, sales, feedback and the link. So never write a price, discount, coupon, shipping, sales or feedback number, and no link.
+Between 250 and 550 characters. No hashtags, no "הכי זול"/"הכי טוב"/"מומלץ ביותר" or any superlative, no promise of quality.
 
 why_he: one sentence (up to 120 characters) for the site owner: why it is worth posting, from the numbers only.
 
-Every number you write (prices, percents, counts, sizes, dates) must appear in the product's data. Never mention commission.`;
+Every number you write must appear in the product's data. Never mention commission.`;
 
 const resultSchema = z.object({
   items: z.array(
@@ -171,11 +170,12 @@ export function postFromData(i: WriterInput): string {
 export function dealLines(i: WriterInput): string[] {
   const was =
     i.original_price_ils !== null && i.original_price_ils > i.price_ils
-      ? ` במקום ${formatIls(i.original_price_ils)}`
-      : "";
-  const lines = [
-    `💰 מחיר: ${formatIls(i.price_ils)}${was}${i.discount_pct ? ` (${i.discount_pct}% הנחה)` : ""}`,
-  ];
+      ? formatIls(i.original_price_ils)
+      : null;
+  const off = i.discount_pct ? ` (${i.discount_pct}% הנחה)` : "";
+  const lines = was
+    ? [`🏷️ לפני הנחה: ${was}`, `💰 אחרי הנחה: ${formatIls(i.price_ils)}${off}`]
+    : [`💰 מחיר: ${formatIls(i.price_ils)}${off}`];
   for (const c of i.coupons) {
     const terms = [
       c.min_order_ils !== null ? `בהזמנה מעל ${formatIls(c.min_order_ils)}` : null,
@@ -206,30 +206,48 @@ export function dealLines(i: WriterInput): string[] {
 }
 
 // A written post's lines that state the deal or the numbers, replaced at posting time.
-const DEAL_LINE = /^(🎟|💰|🔗|🚚|🛒|⭐|במקום)|^\d+%\s*הנחה|₪\s*\d/;
+const DEAL_LINE = /^(🎟|💰|🏷|🔗|🚚|🛒|⭐|במקום|לפני הנחה|אחרי הנחה)|^\d+%\s*הנחה|₪\s*\d/;
 const TRUST_LINE = /משוב|נמכר|מכירות|ביקורות|רכישות|הזמנות/;
+const CTA_LINE = /👇/;
+
+/** The post has its benefits: a post built from the data, or written long ago, does not. */
+export function hasBenefits(post: string): boolean {
+  return post.split("\n").filter((l) => l.trim().startsWith("✅")).length >= MIN_BENEFITS;
+}
+
+/** More Hebrew than Latin letters: a post that only repeats an English title does not pass. */
+function mostlyHebrew(text: string): boolean {
+  const he = text.match(/[א-ת]/g)?.length ?? 0;
+  const en = text.match(/[A-Za-z]/g)?.length ?? 0;
+  return he > en * 2;
+}
 
 /**
  * The post as it goes out (owner request 2026-11-02: the deal checked again just before posting,
- * and placed under the product): the written text about the product, then its "✅" benefits, then
- * `deal` (dealLines of the product as AliExpress has it now). Every line of the written post that
- * stated a price, coupon, shipping, sales or feedback is left out, so a number that changed since
- * the post was written never goes out. Benefits are dropped from the end while it is over `max`.
+ * and placed under the product): the written text about the product, then its "✅" benefits, its
+ * "👇" call to action and `deal` (dealLines of the product as AliExpress has it now). Every line of
+ * the written post that stated a price, coupon, shipping, sales or feedback is left out, wherever
+ * it stood, so a number that changed since the post was written never goes out (2026-11-04: a
+ * sentence in the description said 404 sold over a deal saying 399). Benefits are dropped from the
+ * end while it is over `max`.
  */
 export function atPostingTime(post: string, deal: readonly string[], max = POST_MAX): string {
   const about: string[] = [];
   const benefits: string[] = [];
+  let cta: string | null = null;
   for (const block of post.split(/\n\s*\n/)) {
     const kept: string[] = [];
     for (const raw of block.split("\n")) {
       const line = raw.trim();
-      if (!line || DEAL_LINE.test(line)) continue;
-      if (!line.startsWith("✅")) kept.push(line);
-      else if (!TRUST_LINE.test(line)) benefits.push(line);
+      if (!line || DEAL_LINE.test(line) || TRUST_LINE.test(line)) continue;
+      if (line.startsWith("✅")) benefits.push(line);
+      else if (CTA_LINE.test(line)) cta ??= line;
+      else kept.push(line);
     }
     if (kept.length) about.push(kept.join("\n"));
   }
-  const text = () => [...about, benefits.join("\n"), deal.join("\n")].filter(Boolean).join("\n\n");
+  const closing = (cta ? [cta, ...deal] : deal).join("\n");
+  const text = () => [...about, benefits.join("\n"), closing].filter(Boolean).join("\n\n");
   while (text().length > max && benefits.length > 1) benefits.pop();
   return text();
 }
@@ -293,6 +311,12 @@ export interface WriteOutcome {
   model: string | null;
 }
 
+/** What the model gets: no price or coupon, since it writes none (code adds the deal). */
+function brief(i: WriterInput) {
+  const { id, title_he, category_he, discount_pct, positive_feedback_pct, units_sold_30d } = i;
+  return { id, title_he, category_he, discount_pct, positive_feedback_pct, units_sold_30d };
+}
+
 /** One writer call for a few products; its posts that hold go into `posts`. */
 async function writeBatch(
   llm: LlmProvider,
@@ -302,7 +326,7 @@ async function writeBatch(
   try {
     const res = await llm.generateStructured({
       system: FINDER_SYSTEM,
-      user: JSON.stringify({ products: inputs }),
+      user: JSON.stringify({ products: inputs.map(brief) }),
       schema: resultSchema,
       maxTokens: WRITE_TOKENS,
       timeoutMs: 40_000,
@@ -312,10 +336,16 @@ async function writeBatch(
     for (const item of res.data?.items ?? []) {
       const input = byId.get(item.id);
       if (!input) continue;
-      if (textHolds(item.post_he, input, POST_MIN, POST_MAX)) {
+      // The model's text, then the deal from the data; stored whole, trimmed only when it goes out.
+      const post = atPostingTime(item.post_he, dealLines(input), STORED_MAX);
+      if (
+        textHolds(item.post_he, input, POST_MIN, POST_MAX) &&
+        mostlyHebrew(item.post_he) &&
+        hasBenefits(post)
+      ) {
         const whyOk = textHolds(item.why_he, input, 5, WHY_MAX);
         posts.set(item.id, {
-          post_he: item.post_he.trim(),
+          post_he: post,
           why_he: whyOk ? item.why_he.trim() : whyFromData(input),
           fallback: false,
         });

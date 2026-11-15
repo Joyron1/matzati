@@ -24,14 +24,16 @@ import { allowedMediaUrl } from "./media";
 import type { ResultProduct } from "@/lib/types";
 import { isPromoCodeCurrent } from "@/lib/aliexpress/promo-code";
 import { couponsForProduct, listPublicCoupons } from "@/lib/coupons/queries";
-import { bestSitewideCoupon, usdTier } from "@/lib/coupons/tiers";
+import { bestSitewideCoupon, smallestUsdTier, usdTier } from "@/lib/coupons/tiers";
 import { fetchUsdIlsRate } from "@/lib/fx/boi";
 import { costUsd } from "@/lib/llm/pricing";
 import { runFinder, worstCaseCostUsd, type FinderResult } from "./finder/run";
 import {
   atPostingTime,
   dealLines,
+  hasBenefits,
   ownerCouponAmount,
+  WRITE_BATCH,
   writePosts,
   writerInput,
   type CouponInfo,
@@ -44,9 +46,12 @@ import {
   getCandidate,
   getCandidateByProduct,
   listCandidates,
+  queuedTelegramPosts,
   recordTelegram,
+  runsWithNote,
   updateCandidatePost,
   setCandidateVideo,
+  setTelegramTime,
   SupabaseFinderStore,
   takenTelegramSlots,
   updateCandidateProduct,
@@ -133,6 +138,17 @@ export async function couponsFor(product: AliProduct, now = new Date()): Promise
         off_pct: null,
         approx: pick.approx,
       });
+    } else if (!out.length) {
+      // A cheap product meets no tier: the lowest one, its minimum as written, no final price.
+      const tier = smallestUsdTier(sitewide);
+      if (tier) {
+        out.push({
+          code: tier.code,
+          offer: tier.title,
+          min_order_ils: null,
+          ends: dayMonth(tier.ends_at),
+        });
+      }
     }
   }
   return out.slice(0, 3);
@@ -216,27 +232,76 @@ export async function rewriteCandidate(id: string): Promise<boolean> {
   const { settings } = await readAgentSettings(db);
   const llm = agentLlm(settings);
   if (!llm) return false;
-  const coupons = new Map([[candidate.product_id, await couponsFor(candidate.product)]]);
-  const out = await writePosts(llm, [candidate.product], coupons);
+  return (await rewritePosts(db, llm, [candidate], "admin", "rewrite of one post")) > 0;
+}
+
+/** One writer call for `candidates`, its cost logged as a run; how many posts it replaced. */
+async function rewritePosts(
+  db: ReturnType<typeof serviceClient>,
+  llm: LlmProvider,
+  candidates: readonly Candidate[],
+  trigger: "cron" | "admin",
+  note: string,
+): Promise<number> {
+  const coupons = new Map<string, CouponInfo[]>();
+  for (const c of candidates) {
+    coupons.set(c.product_id, await couponsFor(c.product).catch(() => []));
+  }
+  const out = await writePosts(
+    llm,
+    candidates.map((c) => c.product),
+    coupons,
+  );
   const store = new SupabaseFinderStore(db);
   if (out.usage && out.model) {
     await store.logUsage(out.model, out.usage);
     const cost = costUsd(out.model, out.usage) ?? 0;
     // Counted in the day's agent spend (spentTodayUsd reads agent_runs).
-    const runId = await store.startRun("admin");
+    const runId = await store.startRun(trigger);
     await store.finishRun(runId, {
       status: "ok",
       scanned: 0,
       added: 0,
       aliCalls: 0,
       costUsd: cost,
-      note: "rewrite of one post",
+      note,
     });
   }
-  const post = out.posts.get(candidate.product_id);
-  if (!post || post.fallback) return false;
-  await updateCandidatePost(db, id, post.post_he, post.why_he);
-  return true;
+  let written = 0;
+  for (const c of candidates) {
+    const post = out.posts.get(c.product_id);
+    if (!post || post.fallback) continue;
+    await updateCandidatePost(db, c.id, post.post_he, post.why_he);
+    written++;
+  }
+  return written;
+}
+
+const REPAIR_NOTE = "repair of queued posts";
+/** At most this many repair calls in 24 hours, so a post that keeps failing its checks costs little. */
+const REPAIR_CALLS_PER_DAY = 30;
+
+/**
+ * Writes again, the soonest first, the queued posts without their benefits (owner request
+ * 2026-11-04: during the key outage of 11-03 they were built from the data, an English title and no
+ * benefits). One call of WRITE_BATCH posts a cron run, within the day's budget, so a queue repairs
+ * itself after any outage.
+ */
+export async function repairQueuedPosts(now = new Date()): Promise<number> {
+  if (deployEnv() !== "production") return 0;
+  const db = serviceClient();
+  const { settings } = await readAgentSettings(db);
+  const llm = agentLlm(settings);
+  if (!llm) return 0;
+  const weak = (await queuedTelegramPosts(db))
+    .filter((c) => !hasBenefits(c.post_he))
+    .slice(0, WRITE_BATCH);
+  if (!weak.length) return 0;
+  const spent = await new SupabaseFinderStore(db).spentTodayUsd(now);
+  if (spent + worstCaseCostUsd(settings.model, weak.length) > settings.dailyBudgetUsd) return 0;
+  const since = new Date(now.getTime() - 24 * 3600 * 1000);
+  if ((await runsWithNote(db, REPAIR_NOTE, since)) >= REPAIR_CALLS_PER_DAY) return 0;
+  return rewritePosts(db, llm, weak, "cron", REPAIR_NOTE);
 }
 
 // --- The site's recommended products ------------------------------------------------------------
@@ -342,13 +407,18 @@ export type PublishNowResult =
  * approved first with the post as the owner left it. Needs the channel configured, not the admin's
  * switch. Call from a server action that checked requireAdmin().
  */
-export async function publishNow(id: string, postHe?: string): Promise<PublishNowResult> {
+export async function publishNow(
+  id: string,
+  postHe?: string,
+  /** A post already sent, sent once more (owner request 2026-11-09: "publish a published one"). */
+  again = false,
+): Promise<PublishNowResult> {
   const config = telegramConfig();
   if (!config) return { ok: false, reason: "not-connected" };
   const db = serviceClient();
   const candidate = await getCandidate(db, id);
   if (!candidate || candidate.status === "rejected") return { ok: false, reason: "missing" };
-  if (candidate.telegram_posted_at) return { ok: false, reason: "already" };
+  if (candidate.telegram_posted_at && !again) return { ok: false, reason: "already" };
   const post = postHe ?? candidate.post_he;
   if (candidate.status === "pending") {
     await decideCandidate(db, id, "approved", post, null);
@@ -364,6 +434,34 @@ export async function publishNow(id: string, postHe?: string): Promise<PublishNo
       : await postProduct(config, prepared);
   await recordTelegram(db, id, result);
   return result.ok ? { ok: true } : { ok: false, reason: "telegram", error: result.error };
+}
+
+/**
+ * Gives an approved product the Telegram slot after every post already queued (owner request
+ * 2026-11-09): one approved while Telegram was off, one whose post failed, or one already sent,
+ * which goes out once more (its post is rebuilt with the day's price and coupons, and written
+ * again first if it lacks its benefits). Null when Telegram is off, not connected, or no slot is
+ * free. Call from a server action that checked requireAdmin().
+ */
+export async function scheduleAgain(id: string): Promise<Date | null> {
+  const db = serviceClient();
+  const candidate = await getCandidate(db, id);
+  if (!candidate || candidate.status !== "approved") return null;
+  const { settings } = await readAgentSettings(db);
+  if (!settings.telegramEnabled || !telegramConfig()) return null;
+  const now = new Date();
+  const at = queueEndSlot(now, await takenTelegramSlots(db, now));
+  if (!at) return null;
+  await setTelegramTime(db, id, at, Boolean(candidate.telegram_posted_at));
+  return at;
+}
+
+/** Takes a queued post off the Telegram plan; it stays on the site's recommended list. */
+export async function unschedule(id: string): Promise<void> {
+  const db = serviceClient();
+  const candidate = await getCandidate(db, id);
+  if (!candidate || candidate.status !== "approved" || candidate.telegram_posted_at) return;
+  await setTelegramTime(db, id, null);
 }
 
 /**
@@ -477,6 +575,8 @@ export interface PublishSummary {
   due: number;
   posted: number;
   failed: number;
+  /** Due without its benefits: moved to the end of the queue, not posted. */
+  held: number;
 }
 
 /**
@@ -485,7 +585,7 @@ export interface PublishSummary {
  * slots already avoid it). A failure is stored and the slot given up. Production only.
  */
 export async function publishDue(now = new Date()): Promise<PublishSummary> {
-  const summary: PublishSummary = { due: 0, posted: 0, failed: 0 };
+  const summary: PublishSummary = { due: 0, posted: 0, failed: 0, held: 0 };
   if (deployEnv() !== "production") return summary;
   const config = telegramConfig();
   const db = serviceClient();
@@ -494,6 +594,14 @@ export async function publishDue(now = new Date()): Promise<PublishSummary> {
   const due = await dueTelegramPosts(db, now);
   summary.due = due.length;
   for (const c of due) {
+    // Never a post without its benefits (owner request 2026-11-04): repairQueuedPosts writes it
+    // again, and meanwhile it waits at the end of the queue.
+    if (!hasBenefits(c.post_he)) {
+      const at = queueEndSlot(now, await takenTelegramSlots(db, now));
+      if (at) await decideCandidate(db, c.id, "approved", undefined, at);
+      summary.held++;
+      continue;
+    }
     const prepared = await productPostOf(db, c, c.post_he);
     // A check that could not be made keeps the slot: the next run (15 minutes) tries again.
     if ("error" in prepared && prepared.retry) {

@@ -1,20 +1,15 @@
-// The Telegram panel's "קבוצה וסקר" tab (owner requests 2026-10-25): the bot's webhook, the search
-// group (picked from the chats the bot was added to), the members' daily limit, and the weekly
-// category poll with the results of the last ones.
-import { CheckCircle2, CircleDashed, Users, Vote } from "lucide-react";
+// The Telegram panel's "קבוצת חיפוש" tab (owner requests 2026-10-25): the bot's webhook, the search
+// group (picked from the chats the bot was added to) and the members' daily limit. (The weekly
+// category poll was cancelled by the owner on 2026-11-09.)
+import { CheckCircle2, CircleDashed, Users } from "lucide-react";
 import { btnPrimary, btnSecondary, btnSm, card } from "@/components/styles";
 import { formatDateTime } from "@/lib/format";
-import { listPolls, readGroupSettings, type StoredPoll } from "@/lib/telegram/group/store";
+import { readGroupSettings } from "@/lib/telegram/group/store";
 import { webhookStatus } from "@/lib/telegram/group/server";
 import { readTgDiag } from "@/lib/telegram/diag";
 import { FormProgress, PendingButton } from "../progress";
 import { inputClass } from "../settings/form-parts";
-import {
-  chooseSearchGroupAction,
-  connectWebhookAction,
-  saveGroupSettingsAction,
-  sendPollNowAction,
-} from "./actions";
+import { chooseSearchGroupAction, connectWebhookAction, saveGroupSettingsAction } from "./actions";
 
 function Step({ done, children }: { done: boolean; children: React.ReactNode }) {
   const Icon = done ? CheckCircle2 : CircleDashed;
@@ -29,44 +24,10 @@ function Step({ done, children }: { done: boolean; children: React.ReactNode }) 
   );
 }
 
-function PollResult({ poll }: { poll: StoredPoll }) {
-  const max = Math.max(1, ...poll.options.map((o) => o.voters));
-  const sorted = [...poll.options].sort((a, b) => b.voters - a.voters);
-  return (
-    <li className={`${card} space-y-3 p-4`}>
-      <p className="flex flex-wrap items-center justify-between gap-2 text-sm">
-        <span className="font-bold">{formatDateTime(poll.sent_at)}</span>
-        <span className="text-muted">
-          {poll.total_voters} הצביעו{poll.is_closed ? " · נסגר" : ""}
-        </span>
-      </p>
-      <ul className="space-y-1.5">
-        {sorted.map((o) => (
-          <li key={o.text} className="space-y-1">
-            <div className="flex justify-between gap-2 text-sm">
-              <span>{o.text}</span>
-              <bdi dir="ltr" className="font-semibold">
-                {o.voters}
-              </bdi>
-            </div>
-            <div className="h-2 overflow-hidden rounded-full bg-surface-2">
-              <div
-                className="h-full rounded-full bg-gradient-to-l from-cta-from to-cta-to"
-                style={{ width: `${(o.voters / max) * 100}%` }}
-              />
-            </div>
-          </li>
-        ))}
-      </ul>
-    </li>
-  );
-}
-
 export async function GroupTab() {
-  const [hook, settings, polls, diag] = await Promise.all([
+  const [hook, settings, diag] = await Promise.all([
     webhookStatus().catch(() => null),
     readGroupSettings().catch(() => null),
-    listPolls(6).catch(() => null),
     readTgDiag().catch(() => []),
   ]);
   const groups = (settings?.seen ?? []).filter(
@@ -194,50 +155,11 @@ export async function GroupTab() {
               className={inputClass}
             />
           </label>
-          <label className="flex min-h-11 items-center gap-3">
-            <input
-              type="checkbox"
-              name="pollEnabled"
-              defaultChecked={settings?.pollEnabled ?? false}
-              className="size-5 accent-[var(--accent)]"
-            />
-            <span>
-              <span className="font-semibold">סקר שבועי בערוץ</span>{" "}
-              <span className="text-sm text-muted">
-                · כל ראשון ב־12:30: ״מאיזו קטגוריה הייתם רוצים לראות מוצרים השבוע?״
-              </span>
-            </span>
-          </label>
+
           <PendingButton className={`${btnPrimary} ${btnSm}`} busyLabel="שומרים…">
             שמירה
           </PendingButton>
         </form>
-      </section>
-
-      <section aria-labelledby="polls" className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 id="polls" className="flex items-center gap-2 text-xl font-bold">
-            <Vote aria-hidden className="size-5 text-accent" />
-            תוצאות הסקרים
-          </h2>
-          <form action={sendPollNowAction} className="space-y-2">
-            <PendingButton className={`${btnSecondary} ${btnSm}`} busyLabel="שולחים…">
-              שליחת סקר עכשיו
-            </PendingButton>
-            <FormProgress ops={{ default: { label: "שולחים את הסקר לערוץ", expectedMs: 2500 } }} />
-          </form>
-        </div>
-        {polls === null ? (
-          <p className="text-muted">לא הצלחנו לטעון את הסקרים. ודאו שהמיגרציה של הסקרים הוחלה.</p>
-        ) : !polls.length ? (
-          <p className={`${card} p-5 text-muted`}>עוד לא נשלח סקר.</p>
-        ) : (
-          <ul className="grid gap-3 sm:grid-cols-2">
-            {polls.map((p) => (
-              <PollResult key={p.poll_id} poll={p} />
-            ))}
-          </ul>
-        )}
       </section>
     </div>
   );

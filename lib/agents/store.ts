@@ -9,6 +9,7 @@ import { israelDayWindow } from "@/lib/guard/rate-limit";
 import type { LlmUsage } from "@/lib/llm/provider";
 import { SupabaseStore } from "@/lib/search/supabase-store";
 import type { FinderStore, NewCandidate } from "./finder/run";
+import type { SeedCategory } from "./finder/select";
 
 const CANDIDATES = "agent_candidates";
 const RUNS = "agent_runs";
@@ -31,6 +32,24 @@ export class SupabaseFinderStore implements FinderStore {
       .neq("status", "skipped");
     if (error) fail("runCount", error);
     return count ?? 0;
+  }
+
+  async seedCategories(): Promise<SeedCategory[]> {
+    const { data, error } = await this.db
+      .from(CANDIDATES)
+      .select("status, cat:product->category->>secondId")
+      .in("status", ["approved", "rejected"])
+      .limit(5000);
+    if (error) fail("seeds", error);
+    const by = new Map<string, SeedCategory>();
+    for (const r of (data ?? []) as { status: string; cat: string | null }[]) {
+      if (!r.cat) continue;
+      const s = by.get(r.cat) ?? { categoryId: r.cat, approved: 0, rejected: 0 };
+      if (r.status === "approved") s.approved++;
+      else s.rejected++;
+      by.set(r.cat, s);
+    }
+    return [...by.values()];
   }
 
   async spentTodayUsd(now: Date): Promise<number> {
@@ -226,6 +245,89 @@ export async function takenTelegramSlots(db: SupabaseClient, now: Date): Promise
 }
 
 /** Approved posts whose Telegram slot has come, oldest first, at most `limit`. */
+/** Every post waiting for its Telegram slot, the soonest first. */
+export async function queuedTelegramPosts(db: SupabaseClient, limit = 200): Promise<Candidate[]> {
+  const { data, error } = await db
+    .from(CANDIDATES)
+    .select(COLUMNS)
+    .eq("status", "approved")
+    .is("telegram_posted_at", null)
+    .not("telegram_due_at", "is", null)
+    .order("telegram_due_at", { ascending: true })
+    .limit(limit);
+  if (error) fail("queued", error);
+  return (data ?? []).flatMap((row) => {
+    const parsed = candidateRow.safeParse(row);
+    return parsed.success ? [parsed.data] : [];
+  });
+}
+
+/** Posts already sent to Telegram, the latest first (the panel's "פורסמו"). */
+export async function postedTelegramPosts(db: SupabaseClient, limit = 90): Promise<Candidate[]> {
+  const { data, error } = await db
+    .from(CANDIDATES)
+    .select(COLUMNS)
+    .eq("status", "approved")
+    .not("telegram_posted_at", "is", null)
+    .order("telegram_posted_at", { ascending: false })
+    .limit(limit);
+  if (error) fail("posted", error);
+  return (data ?? []).flatMap((row) => {
+    const parsed = candidateRow.safeParse(row);
+    return parsed.success ? [parsed.data] : [];
+  });
+}
+
+/** Approved products neither sent nor given a time (Telegram was off, or a post failed). */
+export async function unscheduledApproved(db: SupabaseClient, limit = 60): Promise<Candidate[]> {
+  const { data, error } = await db
+    .from(CANDIDATES)
+    .select(COLUMNS)
+    .eq("status", "approved")
+    .is("telegram_posted_at", null)
+    .is("telegram_due_at", null)
+    .order("decided_at", { ascending: false })
+    .limit(limit);
+  if (error) fail("unscheduled", error);
+  return (data ?? []).flatMap((row) => {
+    const parsed = candidateRow.safeParse(row);
+    return parsed.success ? [parsed.data] : [];
+  });
+}
+
+/**
+ * An approved candidate's Telegram time (`at`, or none). `again`: a post already sent goes back to
+ * the queue to be sent once more (owner request 2026-11-09), so its sending is cleared.
+ */
+export async function setTelegramTime(
+  db: SupabaseClient,
+  id: string,
+  at: Date | null,
+  again = false,
+): Promise<void> {
+  const { error } = await db
+    .from(CANDIDATES)
+    .update({
+      telegram_due_at: at?.toISOString() ?? null,
+      telegram_error: null,
+      ...(again ? { telegram_posted_at: null, telegram_message_id: null } : {}),
+    })
+    .eq("id", id)
+    .eq("status", "approved");
+  if (error) fail("time", error);
+}
+
+/** How many runs carry this note since `since`. */
+export async function runsWithNote(db: SupabaseClient, note: string, since: Date): Promise<number> {
+  const { count, error } = await db
+    .from("agent_runs")
+    .select("id", { count: "exact", head: true })
+    .eq("note", note)
+    .gte("started_at", since.toISOString());
+  if (error) fail("runs", error);
+  return count ?? 0;
+}
+
 export async function dueTelegramPosts(
   db: SupabaseClient,
   now: Date,
