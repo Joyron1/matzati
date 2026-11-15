@@ -15,6 +15,7 @@ import {
   reelTimeLabel,
   toIsraelLocal,
 } from "@/lib/meta/reels-time";
+import { manualStoryHint } from "@/lib/meta/sticker-link";
 import { firstParam } from "@/lib/search-url";
 import { ownerTelegramState } from "@/lib/telegram/owner";
 import { FormProgress, PendingButton } from "../progress";
@@ -325,7 +326,7 @@ export default async function MetaPage({ searchParams }: PageProps<"/admin/meta"
                       </form>
                     </div>
                     <p className="text-xs text-muted">
-                      העלו מהאפליקציה, הוסיפו מדבקת קישור עם הקישור, וכתבו על הסטורי ״קישור שותפים״.
+                      {manualStoryHint(r.link_url)}
                     </p>
                   </div>
                 </li>

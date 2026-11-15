@@ -6,6 +6,7 @@
 // ("telegram_owner", service role only). The bot token is only ever in the API's URL path, as
 // Telegram requires, and never logged or put in an error.
 import "server-only";
+import { manualStoryHint } from "@/lib/meta/sticker-link";
 import { serviceClient } from "@/lib/supabase/server";
 import { escapeHtml, telegramConfig } from "./client";
 
@@ -204,7 +205,7 @@ export async function sendManualStory(
     `⏰ <b>הגיע הזמן לסטורי</b> (${escapeHtml(story.networks)})`,
     story.linkTitle ? `🛍️ ${escapeHtml(story.linkTitle)}` : null,
     story.linkUrl ? `🔗 קישור למדבקה:\n${escapeHtml(story.linkUrl)}` : null,
-    "שמרו את הקובץ, העלו סטורי מהאפליקציה, הוסיפו מדבקת קישור וכתבו עליו ״קישור שותפים״. אחר כך סמנו ״פרסמתי״ בפאנל.",
+    `שמרו את הקובץ. ${manualStoryHint(story.linkUrl)} אחר כך סמנו ״פרסמתי״ בפאנל.`,
   ].filter(Boolean);
   const caption = lines.join("\n\n");
   const media = await send(
