@@ -98,4 +98,17 @@ describe("isListableQuery", () => {
     expect(isListableQuery("שעון 1.43 אינץ'")).toBe(true);
     expect(isListableQuery("123456 חלקים")).toBe(true);
   });
+
+  it("never lists gift searches (owner decision 2026-12-20)", () => {
+    for (const q of [
+      "מתנה לאבא שאוהב לבשל",
+      "מתנות לגננת",
+      "מתנת יום הולדת לחברה",
+      "gift for mom",
+      "Gifts",
+    ]) {
+      expect(isListableQuery(q)).toBe(false);
+    }
+    expect(isListableQuery("אוזניות לריצה")).toBe(true);
+  });
 });

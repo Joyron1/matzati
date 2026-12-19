@@ -18,6 +18,10 @@ const AT_SIGN = /@/;
 // and 2+ Latin letters, whatever the ending. No word boundary before the name, so "x_shop.com" is
 // caught too. Specs keep a digit after the dot ("3.5mm", "5.3").
 const LINK = /https?:\/\/|www\.|[a-z0-9-]+\.[a-z]{2,24}\b/i;
+// Gift searches are not listed (owner decision 2026-12-20: no gift searches or gift pages on the
+// site). "מתנה", "מתנות", "מתנת" anywhere in the query, or the English word. The search itself
+// still works; it only stays off /searches and the home strip.
+const GIFT = /מתנ(?:ה|ות|ת)|\bgifts?\b/i;
 
 /** True when a visitor's query may be shown to other visitors. */
 export function isListableQuery(query: string): boolean {
@@ -25,5 +29,5 @@ export function isListableQuery(query: string): boolean {
   // whitespace count as one space, so padding digits apart does not hide a number.
   const q = query.normalize("NFKC").replace(/\s+/g, " ").trim();
   if (q.length < MIN_CHARS || q.length > MAX_CHARS) return false;
-  return !LONG_NUMBER.test(q) && !AT_SIGN.test(q) && !LINK.test(q);
+  return !LONG_NUMBER.test(q) && !AT_SIGN.test(q) && !LINK.test(q) && !GIFT.test(q);
 }
