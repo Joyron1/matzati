@@ -33,6 +33,8 @@ const PAGE: SeoPage = {
   query: Q,
   title_he: "אוזניות אלחוטיות",
   intro_he: null,
+  guide_he: null,
+  faq_he: null,
   published: true,
   created_at: "2026-09-28T10:00:00.000Z",
   updated_at: "2026-09-28T10:00:00.000Z",

@@ -17,6 +17,8 @@ const form = (overrides: Partial<SeoFormValues> = {}): SeoFormValues => ({
   query: "אוזניות לריצה עמידות למים",
   title_he: "אוזניות לריצה עמידות למים",
   intro_he: "",
+  guide_he: "",
+  faq_he: "",
   slug: "",
   published: false,
   ...overrides,
@@ -32,6 +34,8 @@ describe("parseSeoForm", () => {
         query: "אוזניות לריצה עמידות למים",
         title_he: "אוזניות לריצה עמידות למים",
         intro_he: null,
+        guide_he: null,
+        faq_he: null,
         published: false,
       },
     });
@@ -59,18 +63,33 @@ describe("parseSeoForm", () => {
 
   it("trims text and turns an empty intro into null", () => {
     const result = parseSeoForm(
-      form({ query: "  מנורת לילה  ", title_he: "  מנורות לילה לחדר ילדים ", intro_he: "   " }),
+      form({
+        query: "  מנורת לילה  ",
+        title_he: "  מנורות לילה לחדר ילדים ",
+        intro_he: "   ",
+        guide_he: "",
+        faq_he: "",
+      }),
     );
     expect(result.ok && result.input).toMatchObject({
       query: "מנורת לילה",
       title_he: "מנורות לילה לחדר ילדים",
       intro_he: null,
+      guide_he: null,
+      faq_he: null,
     });
   });
 
   it("reports every invalid field at once", () => {
     const result = parseSeoForm(
-      form({ query: " ", title_he: "א", intro_he: "א".repeat(INTRO_MAX + 1), slug: "x" }),
+      form({
+        query: " ",
+        title_he: "א",
+        intro_he: "א".repeat(INTRO_MAX + 1),
+        guide_he: "",
+        faq_he: "",
+        slug: "x",
+      }),
     );
     expect(result.ok).toBe(false);
     if (result.ok) return;
@@ -95,6 +114,8 @@ describe("validateSeoInput", () => {
       query: "q",
       title_he: "כותרת",
       intro_he: null,
+      guide_he: null,
+      faq_he: null,
       published: true,
     });
     expect(result).toEqual({ ok: false, errors: { slug: SEO_ERRORS.slug } });
@@ -106,6 +127,8 @@ describe("validateSeoInput", () => {
       query: "q",
       title_he: "כותרת",
       intro_he: null,
+      guide_he: null,
+      faq_he: null,
       published: "yes",
     });
     expect(result.ok).toBe(false);
@@ -123,6 +146,8 @@ describe("form values", () => {
       query: "q",
       title_he: "t",
       intro_he: "",
+      guide_he: "",
+      faq_he: "",
       slug: "s",
       published: true,
     });
@@ -134,6 +159,8 @@ describe("form values", () => {
       query: "מחזיק טלפון לרכב",
       title_he: "מחזיק טלפון לרכב",
       intro_he: "",
+      guide_he: "",
+      faq_he: "",
       slug: "מחזיק-טלפון-לרכב",
       published: false,
     });
@@ -141,6 +168,8 @@ describe("form values", () => {
       query: "",
       title_he: "",
       intro_he: "",
+      guide_he: "",
+      faq_he: "",
       slug: "",
       published: false,
     });
@@ -158,6 +187,8 @@ describe("form values", () => {
       query: "q",
       title_he: "כותרת",
       intro_he: null,
+      guide_he: null,
+      faq_he: null,
       published: true,
       created_at: "2026-09-27T10:00:00.000Z",
       updated_at: "2026-09-27T10:00:00.000Z",
@@ -166,6 +197,8 @@ describe("form values", () => {
       query: "q",
       title_he: "כותרת",
       intro_he: "",
+      guide_he: "",
+      faq_he: "",
       slug: "abc",
       published: true,
     });

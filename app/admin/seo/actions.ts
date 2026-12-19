@@ -8,14 +8,18 @@ import { after } from "next/server";
 import { requireAdmin } from "@/lib/admin/auth";
 import {
   deleteSeoPage,
+  deleteSeoPages,
   getSeoPage,
+  publishSeoPages,
   SEO_TAG,
   SeoPageNotFoundError,
   SeoSlugTakenError,
   SeoValidationError,
   saveSeoPage,
+  takenSlugs,
   type SeoPage,
 } from "@/lib/seo/queries";
+import { BULK_MAX, planBulkCreate } from "@/lib/seo/bulk";
 import { ADMIN_CLAIM_WINDOW_MS, type RefreshOutcome } from "@/lib/seo/refresh";
 import { seoRefresher, snapshotWritesAllowed } from "@/lib/seo/refresh-server";
 import { parseSeoForm, readSeoFormValues, SEO_ERRORS, type SeoFormState } from "@/lib/seo/schema";
@@ -176,4 +180,114 @@ export async function refreshSeoPageAction(slug: string): Promise<SeoRefreshStat
   if (!isValidSlug(slug)) return { message: MISSING_PAGE, stored: false };
   const outcome = await refreshPage(slug);
   return { message: refreshMessage(outcome), stored: outcome.status === "stored" };
+}
+
+// Bulk actions of the admin list (owner request 2026-12-19). Each takes the slugs ticked in the
+// list; a slug that is not one never reaches the database (lib/seo/db.ts).
+
+export interface SeoBulkState {
+  ok: boolean;
+  /** Hebrew, shown above the list. */
+  message: string;
+}
+
+function slugList(slugs: unknown): string[] {
+  return Array.isArray(slugs)
+    ? [...new Set(slugs.filter(isValidSlug))].slice(0, BULK_MAX)
+    : [];
+}
+
+const NONE_PICKED: SeoBulkState = { ok: false, message: "לא נבחרו דפים." };
+
+/**
+ * Publishes the picked pages or moves them back to drafts. A page published here gets its results
+ * from "רענון" in the list or from the nightly run: collecting many pages does not fit one
+ * request (60 s).
+ */
+export async function bulkPublishAction(slugs: string[], published: boolean): Promise<SeoBulkState> {
+  await requireAdmin();
+  const picked = slugList(slugs);
+  if (picked.length === 0) return NONE_PICKED;
+  let changed: string[];
+  try {
+    changed = await publishSeoPages(picked, published);
+  } catch (err) {
+    logError("bulk publish", err);
+    return { ok: false, message: "לא הצלחנו לעדכן את הדפים. נסו שוב בעוד רגע." };
+  }
+  revalidateSeo(picked);
+  const n = changed.length;
+  if (n === 0) {
+    return {
+      ok: true,
+      message: published ? "הדפים שנבחרו כבר מפורסמים." : "הדפים שנבחרו כבר טיוטות.",
+    };
+  }
+  const count = n === 1 ? "דף אחד" : `${n} דפים`;
+  return {
+    ok: true,
+    message: published
+      ? `${count} פורסמו. דף בלי תוצאות שמורות יקבל אותן ב״רענון״ או בהרצה הלילית.`
+      : `${count} הועברו לטיוטה ולא מופיעים יותר באתר.`,
+  };
+}
+
+/** Deletes the picked pages (after the list's confirm step). */
+export async function bulkDeleteAction(slugs: string[]): Promise<SeoBulkState> {
+  await requireAdmin();
+  const picked = slugList(slugs);
+  if (picked.length === 0) return NONE_PICKED;
+  let n: number;
+  try {
+    n = await deleteSeoPages(picked);
+  } catch (err) {
+    logError("bulk delete", err);
+    return { ok: false, message: "לא הצלחנו למחוק את הדפים. נסו שוב בעוד רגע." };
+  }
+  revalidateSeo(picked);
+  return { ok: true, message: n === 1 ? "דף אחד נמחק." : `${n} דפים נמחקו.` };
+}
+
+/**
+ * Creates a draft per line of the textarea ("חיפוש" or "חיפוש | כותרת"), slug and title built
+ * from the query. A line whose address is taken, or that cannot make one, is skipped and named.
+ */
+export async function bulkCreateAction(text: string): Promise<SeoBulkState> {
+  await requireAdmin();
+  const plan = planBulkCreate(typeof text === "string" ? text : "");
+  if (plan.pages.length === 0 && plan.skipped.length === 0) {
+    return { ok: false, message: "כתבו חיפוש אחד לפחות, כל חיפוש בשורה משלו." };
+  }
+  let created = 0;
+  const skipped = [...plan.skipped];
+  try {
+    const taken = new Set(await takenSlugs(plan.pages.map((p) => p.slug)));
+    for (const page of plan.pages) {
+      if (taken.has(page.slug)) {
+        skipped.push(`${page.query} (כבר יש דף כזה)`);
+        continue;
+      }
+      try {
+        await saveSeoPage(page);
+        created++;
+      } catch (err) {
+        if (err instanceof SeoSlugTakenError) skipped.push(`${page.query} (כבר יש דף כזה)`);
+        else if (err instanceof SeoValidationError) skipped.push(`${page.query} (לא תקין)`);
+        else throw err;
+      }
+    }
+  } catch (err) {
+    logError("bulk create", err);
+    revalidateSeo([]);
+    return {
+      ok: false,
+      message: `נוצרו ${created} טיוטות ואז השמירה נכשלה. נסו שוב עם השורות שנשארו.`,
+    };
+  }
+  revalidateSeo([]);
+  const made = created === 1 ? "נוצרה טיוטה אחת" : `נוצרו ${created} טיוטות`;
+  return {
+    ok: created > 0,
+    message: skipped.length ? `${made}. דילגנו על: ${skipped.join(", ")}.` : `${made}.`,
+  };
 }

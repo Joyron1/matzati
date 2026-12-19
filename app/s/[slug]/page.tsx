@@ -6,10 +6,20 @@ import { StateCard } from "@/components/state-card";
 import { BRAND } from "@/lib/config/brand";
 import { siteUrl } from "@/lib/config/site";
 import { formatCount } from "@/lib/format";
+import { parseFaq, parseGuide, priceRange, relatedPages } from "@/lib/seo/content";
 import { seoPageView } from "@/lib/seo/page-view";
+import { publishedSeoIndex } from "@/lib/seo/queries";
 import { shownGroups } from "@/lib/seo/results";
 import { seoPath } from "@/lib/seo/slug";
-import { itemListJsonLd, jsonLdScript, seoDescription, seoTitle } from "@/lib/seo/structured-data";
+import {
+  breadcrumbJsonLd,
+  faqJsonLd,
+  itemListJsonLd,
+  jsonLdScript,
+  seoDescription,
+  seoTitle,
+} from "@/lib/seo/structured-data";
+import { SeoBreadcrumbs, SeoContent } from "./seo-content";
 import { SeoPageHeader, SeoResultsView } from "./seo-results";
 
 // Landing pages are generated on the first visit and regenerated in the background (ISR), never
@@ -65,24 +75,27 @@ export default async function SeoLandingPage({ params }: LandingPageProps) {
   const origin = siteUrl();
   const groups = results ? shownGroups(results) : [];
   const shown = groups.flat();
+  const pageUrl = `${origin}${seoPath(page.slug)}`;
+  const guide = parseGuide(page.guide_he);
+  const faq = parseFaq(page.faq_he);
+  const related = relatedPages(page.slug, page.query, await publishedSeoIndex());
+  const jsonLd: unknown[] = [
+    breadcrumbJsonLd([{ name: "בית", url: `${origin}/` }, { name: page.query }]),
+    ...(shown.length > 0
+      ? [itemListJsonLd({ origin, pageUrl, name: page.title_he, products: shown })]
+      : []),
+    ...(faq.length > 0 ? [faqJsonLd(faq)] : []),
+  ];
 
   return (
     <div className="mx-auto max-w-6xl space-y-8 px-4 pt-6 sm:px-6 sm:pt-10 xl:max-w-7xl">
-      {shown.length > 0 && (
+      {jsonLd.map((data, i) => (
         <script
+          key={i}
           type="application/ld+json"
-          dangerouslySetInnerHTML={{
-            __html: jsonLdScript(
-              itemListJsonLd({
-                origin,
-                pageUrl: `${origin}${seoPath(page.slug)}`,
-                name: page.title_he,
-                products: shown,
-              }),
-            ),
-          }}
+          dangerouslySetInnerHTML={{ __html: jsonLdScript(data) }}
         />
-      )}
+      ))}
 
       <SeoPageHeader
         title={page.title_he}
@@ -90,7 +103,9 @@ export default async function SeoLandingPage({ params }: LandingPageProps) {
         checkedAt={checkedAt}
         // Rendered by ISR: "now" is when the page was generated, at most a day before it shows.
         now={new Date()}
-      />
+      >
+        <SeoBreadcrumbs current={page.query} />
+      </SeoPageHeader>
 
       {results === null ? (
         <Unavailable query={page.query} />
@@ -103,8 +118,23 @@ export default async function SeoLandingPage({ params }: LandingPageProps) {
           checkedCount={results.checked_count}
           passedCount={results.passed_count}
           groups={groups}
+          heading={
+            shown.length === 1
+              ? `דירוג ${page.query}`
+              : `דירוג ${page.query}: ${shown.length} המוצרים המובילים`
+          }
         />
       )}
+
+      <SeoContent
+        query={page.query}
+        range={priceRange(shown)}
+        checkedAt={checkedAt}
+        guide={guide}
+        faq={faq}
+        related={related}
+        ranked={shown.length > 0}
+      />
     </div>
   );
 }

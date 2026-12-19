@@ -51,6 +51,8 @@ const page = (over: Partial<SeoPage> = {}): SeoPage => ({
   query: Q,
   title_he: "אוזניות אלחוטיות",
   intro_he: null,
+  guide_he: null,
+  faq_he: null,
   published: true,
   created_at: "2026-09-28T10:00:00.000Z",
   updated_at: "2026-09-28T10:00:00.000Z",
@@ -68,7 +70,15 @@ function form(values: { query: string; published: boolean }) {
 }
 
 const EMPTY_FORM = {
-  values: { query: "", title_he: "", intro_he: "", slug: "", published: false },
+  values: {
+    query: "",
+    title_he: "",
+    intro_he: "",
+    guide_he: "",
+    faq_he: "",
+    slug: "",
+    published: false,
+  },
   errors: {},
 };
 

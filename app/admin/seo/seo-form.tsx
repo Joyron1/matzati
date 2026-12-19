@@ -5,6 +5,7 @@ import { CircleAlert } from "lucide-react";
 import { useActionState, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { btnBusy, btnLg, btnPrimary, btnSecondary } from "@/components/styles";
 import { searchHref } from "@/lib/search-url";
+import { FAQ_MAX, GUIDE_MAX } from "@/lib/seo/content";
 import {
   INTRO_MAX,
   QUERY_MAX,
@@ -207,6 +208,49 @@ export function SeoForm({
             rows={4}
             maxLength={INTRO_MAX}
             defaultValue={values.intro_he}
+            className={`${input} leading-relaxed`}
+          />
+        )}
+      </Field>
+
+      <Field
+        name="guide_he"
+        label="מדריך קנייה (לא חובה)"
+        hint={
+          <>
+            הטקסט שמופיע מתחת למוצרים, עד {GUIDE_MAX} תווים. שורה שמתחילה ב־<bdi dir="ltr">##</bdi>{" "}
+            היא כותרת (H2), שורה שמתחילה ב־<bdi dir="ltr">-</bdi> היא פריט ברשימה, וכל שורה אחרת
+            היא פסקה. כדאי שתי כותרות לפחות, עם מילות החיפוש בתוכן. בלי מחירים: טווח המחירים נכתב
+            לבד מהמוצרים שבדף.
+          </>
+        }
+        error={errorFor("guide_he")}
+      >
+        {(a11y) => (
+          <textarea
+            {...a11y}
+            rows={10}
+            maxLength={GUIDE_MAX}
+            defaultValue={values.guide_he}
+            placeholder={"## מה חשוב לבדוק לפני שקונים\nפסקה קצרה.\n- נקודה ראשונה\n- נקודה שנייה"}
+            className={`${input} leading-relaxed`}
+          />
+        )}
+      </Field>
+
+      <Field
+        name="faq_he"
+        label="שאלות ותשובות (לא חובה)"
+        hint={`עד ${FAQ_MAX} תווים. שאלה בשורה אחת, התשובה בשורה שאחריה, ושורה ריקה בין שאלה לשאלה. כדאי שלוש שאלות לפחות.`}
+        error={errorFor("faq_he")}
+      >
+        {(a11y) => (
+          <textarea
+            {...a11y}
+            rows={8}
+            maxLength={FAQ_MAX}
+            defaultValue={values.faq_he}
+            placeholder={"כמה זמן לוקח המשלוח?\nהתשובה.\n\nשאלה נוספת?\nהתשובה."}
             className={`${input} leading-relaxed`}
           />
         )}

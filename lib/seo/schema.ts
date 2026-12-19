@@ -2,6 +2,7 @@
 // write) and the admin form on top of it. Pure and client-safe, with Hebrew messages the form
 // shows next to each field.
 import { z } from "zod";
+import { FAQ_MAX, GUIDE_MAX } from "./content";
 import type { SeoPage, SeoPageInput } from "./db";
 import { isValidSlug, normalizeSlugInput, SLUG_MAX_LENGTH, slugFromQuery } from "./slug";
 
@@ -18,8 +19,20 @@ export const SEO_ERRORS = {
   intro: `הפתיח ארוך מדי. אפשר עד ${INTRO_MAX} תווים.`,
   slug: `הכתובת יכולה להכיל אותיות בעברית, אותיות באנגלית, ספרות ומקפים, עד ${SLUG_MAX_LENGTH} תווים.`,
   slugFromQuery: "לא הצלחנו ליצור כתובת מהחיפוש. כתבו כתובת בעצמכם.",
+  guide: `המדריך ארוך מדי. אפשר עד ${GUIDE_MAX} תווים.`,
+  faq: `השאלות והתשובות ארוכות מדי. אפשר עד ${FAQ_MAX} תווים.`,
   slugTaken: "כבר יש דף עם הכתובת הזאת. בחרו כתובת אחרת.",
 } as const;
+
+/** Optional long text: trimmed, empty as null; missing (an older caller) reads as null. */
+function longText(max: number, message: string) {
+  return z
+    .string(message)
+    .trim()
+    .max(max, message)
+    .nullish()
+    .transform((s) => (s ? s : null));
+}
 
 export const seoInputSchema = z.object({
   slug: z.string(SEO_ERRORS.slug).refine(isValidSlug, SEO_ERRORS.slug),
@@ -39,6 +52,8 @@ export const seoInputSchema = z.object({
     .max(INTRO_MAX, SEO_ERRORS.intro)
     .nullable()
     .transform((s) => (s ? s : null)),
+  guide_he: longText(GUIDE_MAX, SEO_ERRORS.guide),
+  faq_he: longText(FAQ_MAX, SEO_ERRORS.faq),
   published: z.boolean(),
 });
 
@@ -68,6 +83,8 @@ export interface SeoFormValues {
   query: string;
   title_he: string;
   intro_he: string;
+  guide_he: string;
+  faq_he: string;
   /** Empty means "build it from the query". */
   slug: string;
   published: boolean;
@@ -88,6 +105,8 @@ export function readSeoFormValues(formData: FormData): SeoFormValues {
     query: text("query"),
     title_he: text("title_he"),
     intro_he: text("intro_he"),
+    guide_he: text("guide_he"),
+    faq_he: text("faq_he"),
     slug: text("slug"),
     published: formData.get("published") === "on",
   };
@@ -103,6 +122,8 @@ export function seoFormValues(page: SeoPage | null, prefillQuery = ""): SeoFormV
       query: page.query,
       title_he: page.title_he,
       intro_he: page.intro_he ?? "",
+      guide_he: page.guide_he ?? "",
+      faq_he: page.faq_he ?? "",
       slug: page.slug,
       published: page.published,
     };
@@ -112,6 +133,8 @@ export function seoFormValues(page: SeoPage | null, prefillQuery = ""): SeoFormV
     query,
     title_he: query.slice(0, TITLE_MAX),
     intro_he: "",
+    guide_he: "",
+    faq_he: "",
     slug: slugFromQuery(query),
     published: false,
   };
@@ -129,6 +152,8 @@ export function parseSeoForm(values: SeoFormValues): SeoValidation {
     query: values.query,
     title_he: values.title_he,
     intro_he: values.intro_he,
+    guide_he: values.guide_he,
+    faq_he: values.faq_he,
     published: values.published,
   });
   if (result.ok || typed || !result.errors.slug) return result;

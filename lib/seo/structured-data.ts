@@ -79,6 +79,19 @@ export function breadcrumbJsonLd(items: { name: string; url?: string }[]) {
   };
 }
 
+/** schema.org FAQPage of the questions shown on the page, each with its whole answer. */
+export function faqJsonLd(items: { q: string; a: string }[]) {
+  return {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    mainEntity: items.map((item) => ({
+      "@type": "Question",
+      name: item.q,
+      acceptedAnswer: { "@type": "Answer", text: item.a },
+    })),
+  };
+}
+
 /**
  * JSON for a <script type="application/ld+json">. "<" is escaped so no value (a product title
  * from AliExpress, say) can close the script tag.

@@ -7,21 +7,25 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { unstable_cache } from "next/cache";
 import { serviceClient } from "@/lib/supabase/server";
 import {
+  existingSlugs,
   insertSeoPage,
   isMissingColumnError,
   removeSeoPage,
+  removeSeoPages,
   selectAllSeoPages,
   selectPublishedSeoPage,
   selectPublishedSeoPages,
   selectPublishedSnapshot,
   selectSeoPage,
   selectSnapshotStatuses,
+  setSeoPagesPublished,
   updateSeoPage,
   type SeoPage,
   type SeoPageInput,
   type SnapshotStatusRow,
   type StoredSnapshot,
 } from "./db";
+import type { RelatedPage } from "./content";
 import { validateSeoInput, type SeoFieldErrors } from "./schema";
 
 export {
@@ -126,6 +130,31 @@ export async function getPublishedSnapshot(slug: string): Promise<StoredSnapshot
   }
 }
 
+// Thrown inside, so a failure is never cached; publishedSeoIndex() turns it into [].
+const cachedIndex = unstable_cache(
+  async (): Promise<RelatedPage[]> =>
+    (await selectPublishedSeoPages(publicClient())).map(({ slug, query, title_he }) => ({
+      slug,
+      query,
+      title_he,
+    })),
+  ["published-seo-index"],
+  { revalidate: 3600, tags: [SEO_TAG] },
+);
+
+/**
+ * Every published landing page (slug, query, title), newest first, for the "חיפושים דומים" links
+ * under a page. Cached an hour and expired by the admin's saves; a failure reads as none.
+ */
+export async function publishedSeoIndex(): Promise<RelatedPage[]> {
+  try {
+    return await cachedIndex();
+  } catch (err) {
+    logError("index", err);
+    return [];
+  }
+}
+
 // Admin (callers must have passed requireAdmin()).
 
 export async function listAllSeoPages(): Promise<SeoPage[]> {
@@ -157,4 +186,22 @@ export async function saveSeoPage(input: SeoPageInput, originalSlug?: string): P
 
 export async function deleteSeoPage(slug: string): Promise<void> {
   return removeSeoPage(serviceClient(), slug);
+}
+
+/** Deletes several pages; returns how many went. */
+export async function deleteSeoPages(slugs: readonly string[]): Promise<number> {
+  return removeSeoPages(serviceClient(), slugs);
+}
+
+/** Publishes or unpublishes several pages; returns the slugs it changed. */
+export async function publishSeoPages(
+  slugs: readonly string[],
+  published: boolean,
+): Promise<string[]> {
+  return setSeoPagesPublished(serviceClient(), slugs, published);
+}
+
+/** The slugs of a list that are already taken. */
+export async function takenSlugs(slugs: readonly string[]): Promise<string[]> {
+  return existingSlugs(serviceClient(), slugs);
 }

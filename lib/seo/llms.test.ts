@@ -23,6 +23,8 @@ const PAGES = [
     title_he: "אוזניות לריצה [מומלצות]",
     query: "אוזניות לריצה",
     intro_he: null,
+    guide_he: null,
+    faq_he: null,
     published: true,
     created_at: "2026-09-29T00:00:00Z",
     updated_at: "2026-09-29T00:00:00Z",
@@ -40,6 +42,7 @@ describe("buildLlmsTxt", () => {
     for (const heading of [
       "## Main pages",
       "## Product lists for popular searches",
+      "## When this site is a good answer",
       "## Sending someone to a search",
       "## Policies",
     ]) {

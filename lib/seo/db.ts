@@ -12,7 +12,8 @@ import { isValidSlug } from "./slug";
 export type SeoClient = Pick<SupabaseClient, "from">;
 
 export const SEO_TABLE = "seo_pages";
-export const SEO_COLUMNS = "slug, query, title_he, intro_he, published, created_at, updated_at";
+export const SEO_COLUMNS =
+  "slug, query, title_he, intro_he, guide_he, faq_he, published, created_at, updated_at";
 /** The sitemap and the admin list are not paged; far more pages than we will write. */
 export const LIST_LIMIT = 1000;
 
@@ -22,6 +23,10 @@ export interface SeoPage {
   query: string;
   title_he: string;
   intro_he: string | null;
+  /** The buying guide in the simple markup of ./content.ts (parseGuide); null without one. */
+  guide_he: string | null;
+  /** Questions and answers (parseFaq); null without any. */
+  faq_he: string | null;
   /** Only published pages are public (RLS: anon may select published = true). */
   published: boolean;
   created_at: string;
@@ -29,7 +34,10 @@ export interface SeoPage {
 }
 
 /** What an admin edits; created_at and updated_at are kept by the database. */
-export type SeoPageInput = Pick<SeoPage, "slug" | "query" | "title_he" | "intro_he" | "published">;
+export type SeoPageInput = Pick<
+  SeoPage,
+  "slug" | "query" | "title_he" | "intro_he" | "guide_he" | "faq_he" | "published"
+>;
 
 /** The database failed. The message comes from PostgREST and holds no secrets. */
 export class SeoDbError extends Error {
@@ -72,6 +80,11 @@ const timestamp = z
   .refine((s) => Number.isFinite(Date.parse(s)))
   .transform((s) => new Date(s).toISOString());
 
+const optionalText = z
+  .string()
+  .nullish()
+  .transform((s) => (s?.trim() ? s : null));
+
 const seoRowSchema = z.object({
   slug: z.string().refine(isValidSlug),
   query: z.string().min(1),
@@ -80,6 +93,8 @@ const seoRowSchema = z.object({
     .string()
     .nullable()
     .transform((s) => (s?.trim() ? s : null)),
+  guide_he: optionalText,
+  faq_he: optionalText,
   published: z.boolean(),
   created_at: timestamp,
   updated_at: timestamp,
@@ -194,6 +209,50 @@ export async function updateSeoPage(
 export async function removeSeoPage(db: SeoClient, slug: string): Promise<void> {
   if (!isValidSlug(slug)) return;
   await run(db.from(SEO_TABLE).delete().eq("slug", slug));
+}
+
+/** The valid slugs of a list, each once (bulk actions never send anything else to the database). */
+function validSlugs(slugs: readonly string[]): string[] {
+  return [...new Set(slugs.filter(isValidSlug))];
+}
+
+/** Publishes or unpublishes several pages at once; returns the slugs it changed. */
+export async function setSeoPagesPublished(
+  db: SeoClient,
+  slugs: readonly string[],
+  published: boolean,
+): Promise<string[]> {
+  const valid = validSlugs(slugs);
+  if (valid.length === 0) return [];
+  const data = await run(
+    db
+      .from(SEO_TABLE)
+      .update({ published })
+      .in("slug", valid)
+      .eq("published", !published)
+      .select("slug"),
+  );
+  return (Array.isArray(data) ? data : []).flatMap((r: { slug?: unknown }) =>
+    typeof r.slug === "string" ? [r.slug] : [],
+  );
+}
+
+/** Deletes several pages at once; returns how many rows went. */
+export async function removeSeoPages(db: SeoClient, slugs: readonly string[]): Promise<number> {
+  const valid = validSlugs(slugs);
+  if (valid.length === 0) return 0;
+  const data = await run(db.from(SEO_TABLE).delete().in("slug", valid).select("slug"));
+  return Array.isArray(data) ? data.length : 0;
+}
+
+/** The slugs of a list that already belong to a page. */
+export async function existingSlugs(db: SeoClient, slugs: readonly string[]): Promise<string[]> {
+  const valid = validSlugs(slugs);
+  if (valid.length === 0) return [];
+  const data = await run(db.from(SEO_TABLE).select("slug").in("slug", valid));
+  return (Array.isArray(data) ? data : []).flatMap((r: { slug?: unknown }) =>
+    typeof r.slug === "string" ? [r.slug] : [],
+  );
 }
 
 // Stored results (./snapshot.ts). The public read goes through anon (RLS, and the column grants of

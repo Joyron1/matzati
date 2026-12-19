@@ -7,6 +7,7 @@
 // each time the visitor reaches the bottom. Also rendered by the dev preview (/dev/preview/seo-page).
 import { LESS_PROVEN_LABEL, LESS_PROVEN_NOTE } from "@/components/card-badges";
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { Search, Trophy } from "lucide-react";
 import { BuyButton } from "@/components/buy-button";
 import { TitleText } from "@/components/card-lines";
@@ -60,7 +61,10 @@ export function SeoPageHeader({
   intro,
   checkedAt,
   now,
+  children,
 }: {
+  /** Above the title: the breadcrumbs. */
+  children?: ReactNode;
   title: string;
   intro: string | null;
   checkedAt: string | null;
@@ -68,6 +72,7 @@ export function SeoPageHeader({
 }) {
   return (
     <header className="max-w-3xl space-y-3">
+      {children}
       <h1 className="font-display text-[2rem] leading-tight text-balance sm:text-5xl">{title}</h1>
       {intro && <p className="text-lg leading-relaxed text-muted">{intro}</p>}
       {checkedAt && <CheckedAt iso={checkedAt} stale={staleFetchedAt(checkedAt, now) !== null} />}
@@ -157,7 +162,8 @@ function Group({ products, first, q }: { products: ResultProduct[]; first: numbe
   const [lead, ...rest] = products;
   return (
     <section aria-labelledby={id} className="space-y-4">
-      <h2
+      {/* A divider, not a heading: the list has one H2 and every product an H3. */}
+      <p
         id={id}
         className={
           first === 1
@@ -177,7 +183,7 @@ function Group({ products, first, q }: { products: ResultProduct[]; first: numbe
             </bdi>
           </span>
         )}
-      </h2>
+      </p>
       <div className="mx-auto grid max-w-3xl gap-4 xl:max-w-none xl:grid-cols-5">
         {first === 1 && lead && <FeaturedCard product={lead} q={q} />}
         {(first === 1 ? rest : products).map((p, i) => {
@@ -219,6 +225,8 @@ export interface SeoResultsViewProps {
   groups: ResultProduct[][];
   /** "חפשו בעצמכם" (off in the dev preview, which never links to /search). */
   searchLink?: boolean;
+  /** The list's H2 ("דירוג <query>: N המוצרים המובילים"). */
+  heading?: string;
 }
 
 export function SeoResultsView({
@@ -228,14 +236,18 @@ export function SeoResultsView({
   passedCount,
   groups,
   searchLink = true,
+  heading,
 }: SeoResultsViewProps) {
   const shown = groups.flat();
   const firsts = groups.map((_, k) => groups.slice(0, k).reduce((n, g) => n + g.length, 0) + 1);
   const hasPriceFilter = chips.some((c) => c.kind === "max_price" || c.kind === "min_price");
 
   return (
-    <section aria-label="המוצרים" className="space-y-6">
+    <section aria-labelledby="seo-ranking" className="space-y-6">
       <div className="max-w-3xl space-y-4">
+        <h2 id="seo-ranking" className="font-display text-2xl leading-snug text-balance sm:text-3xl">
+          {heading ?? "המוצרים בדירוג"}
+        </h2>
         <ReadOnlyChips chips={chips} />
         <div className="space-y-1">
           <p className="text-xl font-bold">

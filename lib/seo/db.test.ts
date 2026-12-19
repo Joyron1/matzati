@@ -94,6 +94,8 @@ const ROW = {
   query: "אוזניות לריצה",
   title_he: "אוזניות לריצה",
   intro_he: "פתיח",
+  guide_he: null,
+  faq_he: null,
   published: true,
   created_at: "2026-09-27T10:00:00+00:00",
   updated_at: "2026-09-27T12:30:00+00:00",
@@ -110,6 +112,8 @@ const INPUT: SeoPageInput = {
   query: "אוזניות לריצה",
   title_he: "אוזניות לריצה",
   intro_he: null,
+  guide_he: null,
+  faq_he: null,
   published: false,
 };
 
@@ -119,8 +123,12 @@ describe("toSeoPage", () => {
   });
 
   it("turns a blank intro into null", () => {
-    expect(toSeoPage({ ...ROW, intro_he: "  " })?.intro_he).toBe(null);
-    expect(toSeoPage({ ...ROW, intro_he: null })?.intro_he).toBe(null);
+    expect(toSeoPage({ ...ROW, intro_he: "  ", guide_he: null, faq_he: null })?.intro_he).toBe(
+      null,
+    );
+    expect(toSeoPage({ ...ROW, intro_he: null, guide_he: null, faq_he: null })?.intro_he).toBe(
+      null,
+    );
   });
 
   it("skips rows with the wrong shape or an invalid slug", () => {
