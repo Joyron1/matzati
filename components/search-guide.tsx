@@ -6,12 +6,12 @@
 import Link from "next/link";
 import {
   Baby,
+  Backpack,
   BatteryCharging,
   Car,
   ChevronLeft,
   Compass,
   Footprints,
-  Gift,
   House,
   Plane,
   Speaker,
@@ -29,7 +29,6 @@ const TIPS: { title: string; examples: string[] }[] = [
   { title: "כתבו מה צריך, במילים פשוטות", examples: ["שעון חכם", "מארגן למגירות"] },
   { title: "הוסיפו תקציב בשקלים", examples: ["עד 150 ש״ח", "בין 50 ל־150 ש״ח"] },
   { title: "ציינו מה חשוב לכם", examples: ["עם מד דופק", "עמיד למים", "שקט"] },
-  { title: "מחפשים מתנה? כתבו למי ומה אוהבים", examples: ["מתנה לילדה בת 8", "לאבא שאוהב לבשל"] },
 ];
 
 /**
@@ -45,9 +44,10 @@ const FULL_EXAMPLE = "שעון חכם עם מד דופק עד 150 ש״ח";
 
 // Mostly queries from the parse eval (fixtures/llm) and the earlier home page examples, so each
 // is known to parse well, and each one's first three results were checked on the snapshots. Not
-// FULL_EXAMPLE again. One per topic: gifts, home, car, kids, sound, tech, clothing, flights.
+// FULL_EXAMPLE again. One per topic (no gift searches, owner request 2026-12-20): travel bags, home, car, kids, sound, tech, clothing, flights.
 const IDEAS: { Icon: LucideIcon; q: string }[] = [
-  { Icon: Gift, q: "מתנה לאבא שאוהב לבשל עד 200 ש״ח" },
+  // Replaced the gift example on 2026-12-20; an eval query (price-range-bag), not yet checked on the snapshots.
+  { Icon: Backpack, q: "תיק גב לטיולים בין 80 ל־200 ש״ח עמיד למים" },
   { Icon: House, q: "מארגנים למגירות במטבח" },
   { Icon: Car, q: "מחזיק טלפון לרכב עם טעינה אלחוטית" },
   { Icon: Baby, q: "מנורת לילה לחדר ילדים עם חיישן תנועה" },

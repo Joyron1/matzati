@@ -14,6 +14,8 @@ import {
 } from "@/lib/recent/queries";
 import { RECENT_TEXT_MAX, type RecentSearch } from "@/lib/recent/types";
 import { firstParam } from "@/lib/search-url";
+import { BULK_HIDE_FORM } from "./bulk-form";
+import { BulkHideBar } from "./bulk-hide-bar";
 import { SearchRowAction } from "./search-row-action";
 import { StatusMessage } from "../status-message";
 
@@ -25,6 +27,9 @@ export const metadata: Metadata = {
 const STATUS: Record<string, string> = {
   hidden: "החיפוש הוסתר. הוא כבר לא מופיע בעמוד החיפושים האחרונים.",
   restored: "החיפוש הוחזר לעמוד החיפושים האחרונים.",
+  hiddenMany: "החיפושים שסימנתם הוסתרו. הם כבר לא מופיעים בעמוד החיפושים האחרונים.",
+  none: "לא סומנו חיפושים להסתרה.",
+  bulkFailed: "לא הצלחנו להסתיר את החיפושים שסומנו. נסו שוב בעוד רגע.",
 };
 
 const LOAD_FAILED = "לא הצלחנו לטעון את החלק הזה. נסו לרענן את הדף בעוד רגע.";
@@ -63,19 +68,29 @@ function ListedRow({ search }: { search: RecentSearch }) {
   const product = search.chips[0]?.label_he;
   return (
     <li className={rowClass}>
-      <div className="min-w-0 space-y-2">
-        <h3 className="text-lg leading-snug font-bold break-words">
-          <bdi>{search.query}</bdi>
-        </h3>
-        <Meta
-          items={[
-            ...(product ? [{ label: "מוצר", value: product }] : []),
-            { label: "קטגוריה", value: search.categoryHe ?? OTHER_LABEL_HE },
-            { label: "תוצאות", value: formatCount(search.resultsCount) },
-            // Rounded down to the hour, like everything the recent-searches reads return.
-            { label: "חיפוש אחרון (מעוגל לשעה)", value: formatDateTime(search.searchedAt) },
-          ]}
+      <div className="flex min-w-0 items-start gap-3">
+        <input
+          type="checkbox"
+          form={BULK_HIDE_FORM}
+          name="norm"
+          value={search.queryNorm}
+          aria-label={`סימון להסתרה: ${search.query}`}
+          className="mt-1 size-5 shrink-0 accent-accent"
         />
+        <div className="min-w-0 space-y-2">
+          <h3 className="text-lg leading-snug font-bold break-words">
+            <bdi>{search.query}</bdi>
+          </h3>
+          <Meta
+            items={[
+              ...(product ? [{ label: "מוצר", value: product }] : []),
+              { label: "קטגוריה", value: search.categoryHe ?? OTHER_LABEL_HE },
+              { label: "תוצאות", value: formatCount(search.resultsCount) },
+              // Rounded down to the hour, like everything the recent-searches reads return.
+              { label: "חיפוש אחרון (מעוגל לשעה)", value: formatDateTime(search.searchedAt) },
+            ]}
+          />
+        </div>
       </div>
       <SearchRowAction queryNorm={search.queryNorm} query={search.query} mode="hide" />
     </li>
@@ -132,7 +147,11 @@ export default async function AdminSearchesPage({
         </Link>
       </div>
 
-      {status && <StatusMessage>{status}</StatusMessage>}
+      {status && (
+        <StatusMessage tone={statusKey === "bulkFailed" ? "error" : "success"}>
+          {status}
+        </StatusMessage>
+      )}
 
       {listed === null && hidden === null ? (
         <StateCard Icon={CloudOff} title="לא הצלחנו לטעון את החיפושים">
@@ -154,7 +173,8 @@ export default async function AdminSearchesPage({
               <p className="text-sm text-muted">
                 עד {ADMIN_LIMIT} החיפושים האחרונים, כרטיס אחד לכל ניסוח, מהחדש לישן. ניסוחים שההבדל
                 ביניהם הוא רק ברווחים, בניקוד, במרכאות או בכתיב של ש״ח נחשבים לאחד. חיפוש ישן יותר
-                אפשר למצוא לפי מילה, כמו בעמוד הציבורי.
+                אפשר למצוא לפי מילה, כמו בעמוד הציבורי. כדי להסתיר קבוצה, סננו לפי מילה, סמנו את כל
+                הרשימה ולחצו על הסתרת המסומנים.
               </p>
             </div>
             <form action="/admin/searches" role="search" className="max-w-xl space-y-2">
@@ -193,11 +213,14 @@ export default async function AdminSearchesPage({
                 {text ? "אין חיפושים באתר שמתאימים לסינון." : "עוד אין חיפושים שמופיעים באתר."}
               </Notice>
             ) : (
-              <ul className="space-y-3">
-                {listed.map((s) => (
-                  <ListedRow key={s.queryNorm} search={s} />
-                ))}
-              </ul>
+              <>
+                <BulkHideBar text={text ?? ""} total={listed.length} />
+                <ul className="space-y-3">
+                  {listed.map((s) => (
+                    <ListedRow key={s.queryNorm} search={s} />
+                  ))}
+                </ul>
+              </>
             )}
           </section>
 

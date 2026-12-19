@@ -13,6 +13,8 @@ import { firstParam } from "@/lib/search-url";
 import { CouponRowActions } from "./coupon-row-actions";
 import { loadSaleOptions } from "./sale-options";
 import { StatusMessage } from "../status-message";
+import { cleanListText, countStates, filterList, parseListState } from "@/lib/admin/list-state";
+import { ListFilter } from "../list-filter";
 
 export const metadata: Metadata = {
   title: "קופונים", // the admin layout adds "| ניהול | <brand>"
@@ -110,7 +112,8 @@ export default async function AdminCouponsPage({
   // The layout guards /admin too, but it does not re-run on client navigation.
   await requireAdmin();
   // Own keys only: "?status=__proto__" must not pick up Object.prototype.
-  const statusKey = firstParam((await searchParams).status);
+  const params = await searchParams;
+  const statusKey = firstParam(params.status);
   const status = Object.hasOwn(STATUS, statusKey) ? STATUS[statusKey] : undefined;
   const now = new Date();
   const [coupons, sales] = await Promise.all([loadCoupons(), loadSaleOptions(now)]);
@@ -120,6 +123,13 @@ export default async function AdminCouponsPage({
     if (sales === null) return "מבצע מקושר"; // the sales could not be loaded
     return saleTitles.get(saleId) ?? "מבצע שלא נמצא ברשימת המבצעים";
   };
+  const state = parseListState(firstParam(params.show));
+  const text = cleanListText(firstParam(params.q));
+  const shown = filterList(coupons ?? [], { state, text, now }, (c) => [
+    c.title,
+    c.code,
+    c.product_id,
+  ]);
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 px-4 pt-8 sm:px-6 sm:pt-12">
@@ -150,23 +160,40 @@ export default async function AdminCouponsPage({
           <p className="text-muted">לחצו על קופון חדש כדי להוסיף את הראשון.</p>
         </StateCard>
       ) : (
-        <ul className="space-y-3">
-          {coupons.map((coupon) => (
-            <li
-              key={coupon.id}
-              className={`${card} flex flex-col gap-4 p-5 lg:flex-row lg:items-center lg:justify-between lg:gap-8`}
-            >
-              <div className="min-w-0 space-y-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <StatusPills coupon={coupon} now={now} />
-                </div>
-                <h2 className="text-lg leading-snug font-bold break-words">{coupon.title}</h2>
-                <CouponMeta coupon={coupon} saleTitle={saleTitle(coupon.sale_id)} />
-              </div>
-              <CouponRowActions id={coupon.id} title={coupon.title} published={coupon.published} />
-            </li>
-          ))}
-        </ul>
+        <>
+          <ListFilter
+            path="/admin/coupons"
+            state={state}
+            text={text}
+            counts={countStates(coupons, now)}
+            placeholder="כותרת, קוד או מספר מוצר"
+          />
+          {shown.length === 0 ? (
+            <p className={`${card} px-5 py-4 text-muted`}>אין קופונים שמתאימים לסינון.</p>
+          ) : (
+            <ul className="space-y-3">
+              {shown.map((coupon) => (
+                <li
+                  key={coupon.id}
+                  className={`${card} flex flex-col gap-4 p-5 lg:flex-row lg:items-center lg:justify-between lg:gap-8`}
+                >
+                  <div className="min-w-0 space-y-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <StatusPills coupon={coupon} now={now} />
+                    </div>
+                    <h2 className="text-lg leading-snug font-bold break-words">{coupon.title}</h2>
+                    <CouponMeta coupon={coupon} saleTitle={saleTitle(coupon.sale_id)} />
+                  </div>
+                  <CouponRowActions
+                    id={coupon.id}
+                    title={coupon.title}
+                    published={coupon.published}
+                  />
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
       )}
     </div>
   );

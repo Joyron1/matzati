@@ -12,6 +12,8 @@ import { formatDateTime } from "@/lib/format";
 import { firstParam } from "@/lib/search-url";
 import type { Deal } from "@/lib/types";
 import { StatusMessage } from "../status-message";
+import { cleanListText, countStates, filterList, parseListState } from "@/lib/admin/list-state";
+import { ListFilter } from "../list-filter";
 
 export const metadata: Metadata = {
   title: "דילים", // the admin layout adds "| ניהול | <brand>"
@@ -92,10 +94,18 @@ export default async function AdminPage({
   // The layout guards /admin too, but it does not re-run on client navigation (Next.js auth guide).
   await requireAdmin();
   // Own keys only: "?status=__proto__" must not pick up Object.prototype and crash the render.
-  const statusKey = firstParam((await searchParams).status);
+  const params = await searchParams;
+  const statusKey = firstParam(params.status);
   const status = Object.hasOwn(STATUS, statusKey) ? STATUS[statusKey] : undefined;
   const deals = await loadDeals();
   const now = new Date();
+  const state = parseListState(firstParam(params.show));
+  const text = cleanListText(firstParam(params.q));
+  const shown = filterList(deals ?? [], { state, text, now }, (d) => [
+    d.title,
+    d.coupon_code,
+    d.product_id,
+  ]);
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 px-4 pt-8 sm:px-6 sm:pt-12">
@@ -123,30 +133,43 @@ export default async function AdminPage({
           <p className="text-muted">לחצו על דיל חדש כדי להוסיף את הראשון.</p>
         </StateCard>
       ) : (
-        <ul className="space-y-3">
-          {deals.map((deal) => {
-            const { tagLabel, Icon, tag } = DEAL_TYPE_DISPLAY[deal.type];
-            return (
-              <li
-                key={deal.id}
-                className={`${card} flex flex-col gap-4 p-5 lg:flex-row lg:items-center lg:justify-between lg:gap-8`}
-              >
-                <div className="min-w-0 space-y-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className={`${DEAL_TYPE_TAG} ${tag}`}>
-                      <Icon aria-hidden className="size-3.5" />
-                      {tagLabel}
-                    </span>
-                    <StatusPills deal={deal} now={now} />
-                  </div>
-                  <h2 className="text-lg leading-snug font-bold break-words">{deal.title}</h2>
-                  <DealMeta deal={deal} />
-                </div>
-                <DealRowActions id={deal.id} title={deal.title} published={deal.published} />
-              </li>
-            );
-          })}
-        </ul>
+        <>
+          <ListFilter
+            path="/admin/deals"
+            state={state}
+            text={text}
+            counts={countStates(deals, now)}
+            placeholder="כותרת, קוד קופון או מספר מוצר"
+          />
+          {shown.length === 0 ? (
+            <p className={`${card} px-5 py-4 text-muted`}>אין דילים שמתאימים לסינון.</p>
+          ) : (
+            <ul className="space-y-3">
+              {shown.map((deal) => {
+                const { tagLabel, Icon, tag } = DEAL_TYPE_DISPLAY[deal.type];
+                return (
+                  <li
+                    key={deal.id}
+                    className={`${card} flex flex-col gap-4 p-5 lg:flex-row lg:items-center lg:justify-between lg:gap-8`}
+                  >
+                    <div className="min-w-0 space-y-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className={`${DEAL_TYPE_TAG} ${tag}`}>
+                          <Icon aria-hidden className="size-3.5" />
+                          {tagLabel}
+                        </span>
+                        <StatusPills deal={deal} now={now} />
+                      </div>
+                      <h2 className="text-lg leading-snug font-bold break-words">{deal.title}</h2>
+                      <DealMeta deal={deal} />
+                    </div>
+                    <DealRowActions id={deal.id} title={deal.title} published={deal.published} />
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </>
       )}
     </div>
   );
