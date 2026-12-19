@@ -1,7 +1,9 @@
 import type { NextRequest } from "next/server";
 import { isBotUserAgent } from "@/lib/guard/bots";
+import { passesHumanCheck } from "@/lib/guard/human";
 import { clickOut, clickRefFrom } from "@/lib/search/server";
 import { publicSettings } from "@/lib/settings/queries";
+import { afterPost, confirmAction, confirmResponse } from "../confirm";
 import { goResponse } from "./respond";
 
 // A missing link, or one older than LINK_MAX_AGE_DAYS, costs one link.generate call first.
@@ -15,8 +17,10 @@ export const maxDuration = 60;
 // (clickRefFrom) and logged only: a bad value is dropped, never an error.
 // The answer is the 302 to AliExpress, except while the Meta Pixel is configured and the visitor's
 // consent cookie grants marketing: then a tiny page sends the buy-click event first (./respond.ts).
-// The click is logged the same way either way. No other parameter is ever added to /go's address:
-// the buy-click page's pixel sends it to Meta.
+// The click is logged the same way either way. The only other parameter of /go's address is `h`,
+// the minute a person pressed the link (lib/guard/human.ts: a link of the site without a fresh one
+// gets a page with one button, a POST here, and no click is logged for the GET). Nothing about the
+// visitor is ever added: the buy-click page's pixel sends the address to Meta.
 
 // A route handler cannot render app/not-found.tsx, so the 404 is a minimal standalone page.
 const NOT_FOUND_HTML = `<!doctype html>
@@ -68,9 +72,7 @@ function botPage(productId: string): Response {
   });
 }
 
-export async function GET(request: NextRequest, ctx: RouteContext<"/go/[productId]">) {
-  const { productId } = await ctx.params;
-  if (isBotUserAgent(request.headers.get("user-agent"))) return botPage(productId);
+async function clickThrough(request: NextRequest, productId: string): Promise<Response> {
   const params = request.nextUrl.searchParams;
   const link = await clickOut(productId, params.get("src") ?? "", clickRefFrom(params));
   if (!link) {
@@ -86,6 +88,27 @@ export async function GET(request: NextRequest, ctx: RouteContext<"/go/[productI
     settings: { measurementId, metaPixelId },
     cookieHeader: request.headers.get("cookie"),
   });
+}
+
+export async function GET(request: NextRequest, ctx: RouteContext<"/go/[productId]">) {
+  const { productId } = await ctx.params;
+  if (isBotUserAgent(request.headers.get("user-agent"))) return botPage(productId);
+  const params = request.nextUrl.searchParams;
+  if (!passesHumanCheck(params, Date.now())) {
+    const id = encodeURIComponent(productId);
+    return confirmResponse({
+      action: confirmAction(`/go/${id}`, params),
+      back: { href: `/p/${id}`, label: "לעמוד המוצר" },
+    });
+  }
+  return clickThrough(request, productId);
+}
+
+/** The button of the confirm page: a person pressed it, so this is the click. */
+export async function POST(request: NextRequest, ctx: RouteContext<"/go/[productId]">) {
+  const { productId } = await ctx.params;
+  if (isBotUserAgent(request.headers.get("user-agent"))) return botPage(productId);
+  return afterPost(await clickThrough(request, productId));
 }
 
 // Link checkers and previews send HEAD; answer without logging a click or resolving a link.

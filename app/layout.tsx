@@ -1,3 +1,4 @@
+import { HUMAN_LINKS_SCRIPT } from "@/lib/guard/human";
 import type { Metadata, Viewport } from "next";
 import { Rubik } from "next/font/google";
 import { BottomNav } from "@/components/bottom-nav";
@@ -69,6 +70,9 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
           the body's bottom padding in app/globals.css): otherwise that padding would shrink
           <main> on a short page and move the footer up when the banner appears. */}
       <body className="flex min-h-[calc(100dvh+var(--consent-banner-h,0px))] flex-col">
+        {/* Buy links work only for a person's press (lib/guard/human.ts). First in the body, so
+            it listens before any link can be pressed. */}
+        <script dangerouslySetInnerHTML={{ __html: HUMAN_LINKS_SCRIPT }} />
         <ThemeProvider>
           {/* Moves focus into <main> without a history entry (InPageLink). The padding comes with
               the focus variants: not-sr-only resets padding to 0, and as a focus: utility it would
